@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hillcrest Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#14201C; --surface:#1C2D27; --surface-2:#23362F; --border:#33473F;
+  --text:#F2EFE6; --text-dim:#9FB3AB; --green:#6FBF96; --amber:#E0A458; --red:#D9694F;
+  --font-display:'Fraunces',serif; --font-body:'IBM Plex Sans',sans-serif; --font-mono:'IBM Plex Mono',monospace;
+}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-body);-webkit-font-smoothing:antialiased;padding-bottom:40px;}
+.wrap{max-width:560px;margin:0 auto;padding:20px 16px 8px;}
+header.top{padding:8px 0 18px;border-bottom:1px solid var(--border);margin-bottom:18px;}
+header.top h1{font-family:var(--font-display);font-weight:700;font-size:30px;margin:0;letter-spacing:.5px;}
+header.top p{margin:6px 0 0;color:var(--text-dim);font-size:12px;font-family:var(--font-mono);letter-spacing:.5px;}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:14px;}
+.status-grid{display:flex;align-items:center;gap:18px;}
+.ring-wrap{position:relative;flex-shrink:0;width:110px;height:110px;}
+.ring-wrap svg{transform:rotate(-90deg);}
+.ring-label{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--font-mono);}
+.ring-label .pct{font-size:20px;font-weight:600;color:var(--green);}
+.ring-label .lab{font-size:10px;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin-top:2px;}
+.status-text{flex:1;min-width:0;}
+.status-text .balance-label{font-size:12px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;font-family:var(--font-mono);}
+.status-text .balance{font-family:var(--font-mono);font-size:28px;font-weight:600;margin:2px 0 10px;}
+.next-due{font-size:13px;color:var(--text-dim);line-height:1.6;}
+.next-due .amt{font-family:var(--font-mono);color:var(--text);font-weight:500;}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-family:var(--font-mono);margin-top:4px;letter-spacing:.5px;}
+.pill.ok{background:rgba(111,191,150,.15);color:var(--green);}
+.pill.soon{background:rgba(224,164,88,.15);color:var(--amber);}
+.pill.late{background:rgba(217,105,79,.15);color:var(--red);}
+.river{margin-top:16px;}
+.river-title{font-size:11px;text-transform:uppercase;letter-spacing:1.5px;color:var(--text-dim);font-family:var(--font-mono);margin-bottom:8px;}
+.river svg{width:100%;height:auto;display:block;}
+.river-legend{display:flex;gap:16px;margin-top:8px;font-size:11px;color:var(--text-dim);font-family:var(--font-mono);}
+.river-legend span{display:inline-flex;align-items:center;gap:5px;}
+.swatch{width:10px;height:10px;border-radius:2px;display:inline-block;}
+.summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;}
+.summary-grid .item{background:var(--surface-2);border-radius:10px;padding:10px 12px;}
+.summary-grid .item .l{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--text-dim);font-family:var(--font-mono);}
+.summary-grid .item .v{font-family:var(--font-mono);font-size:16px;font-weight:600;margin-top:2px;}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:14px;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+.tabs::-webkit-scrollbar{display:none;}
+.tabs button{flex:0 0 auto;background:var(--surface);border:1px solid var(--border);color:var(--text-dim);font-family:var(--font-body);font-size:13px;padding:9px 14px;border-radius:99px;cursor:pointer;white-space:nowrap;}
+.tabs button.active{background:var(--green);color:#0F1A16;border-color:var(--green);font-weight:600;}
+.panel{display:none;}
+.panel.active{display:block;}
+h2.section{font-family:var(--font-display);font-size:18px;margin:0 0 12px;}
+label{display:block;font-size:12px;color:var(--text-dim);margin-bottom:5px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.5px;}
+input[type=date],input[type=number],input[type=text]{width:100%;background:var(--surface-2);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:8px;font-size:15px;font-family:var(--font-mono);margin-bottom:14px;}
+input:focus{outline:2px solid var(--green);outline-offset:1px;}
+.checkbox-row{display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:13px;color:var(--text);}
+.checkbox-row input{width:auto;margin:0;}
+button.primary{width:100%;background:var(--green);color:#0F1A16;border:none;padding:12px;border-radius:10px;font-size:15px;font-weight:600;font-family:var(--font-body);cursor:pointer;}
+button.primary:active{opacity:.85;}
+button.secondary{background:transparent;border:1px solid var(--border);color:var(--text-dim);padding:8px 12px;border-radius:8px;font-size:12px;font-family:var(--font-mono);cursor:pointer;}
+button.danger-link{background:none;border:none;color:var(--red);font-size:12px;font-family:var(--font-mono);cursor:pointer;padding:4px;}
+table{width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:12px;}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--border);white-space:nowrap;}
+th{color:var(--text-dim);font-weight:500;text-transform:uppercase;font-size:10px;letter-spacing:.5px;}
+.table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+tr.future td{color:var(--text-dim);}
+tr.current{background:rgba(224,164,88,.08);}
+.empty{color:var(--text-dim);font-size:13px;text-align:center;padding:24px 0;}
+.note{font-size:12px;color:var(--text-dim);line-height:1.6;margin-top:8px;}
+.note b{color:var(--text);}
+.doc-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface-2);border-radius:10px;padding:10px 12px;margin-bottom:8px;}
+.doc-item .doc-info{min-width:0;flex:1;}
+.doc-item .doc-name{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.doc-item .doc-meta{font-size:11px;color:var(--text-dim);font-family:var(--font-mono);margin-top:2px;}
+.doc-item .doc-actions{display:flex;gap:6px;flex-shrink:0;}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50;}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;max-width:380px;width:100%;}
+.modal h2{font-family:var(--font-display);margin-top:0;}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--surface-2);border:1px solid var(--border);color:var(--text);padding:10px 18px;border-radius:99px;font-size:13px;font-family:var(--font-body);opacity:0;transition:opacity .25s;pointer-events:none;z-index:60;white-space:nowrap;}
+.toast.show{opacity:1;}
+.print-only{display:none;}
+@media print{
+  body *{visibility:hidden;}
+  #print-area,#print-area *{visibility:visible;}
+  #print-area{display:block;position:absolute;left:0;top:0;width:100%;background:#fff;color:#111;padding:28px;font-family:Arial,Helvetica,sans-serif;}
+  #print-area h1{font-family:Georgia,serif;font-size:22px;margin:0 0 4px;}
+  #print-area h2{font-size:14px;margin:18px 0 8px;border-top:1px solid #ccc;padding-top:10px;}
+  #print-area .meta{font-size:12px;color:#555;margin-bottom:12px;line-height:1.6;}
+  #print-area table{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:12px;}
+  #print-area th,#print-area td{border:1px solid #ccc;padding:5px 7px;text-align:left;}
+  #print-area th{background:#f5f5f5;}
+  #print-area .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;}
+  #print-area .pgrid div{border:1px solid #ccc;padding:8px 10px;border-radius:4px;}
+  #print-area .pgrid .pl{font-size:10px;text-transform:uppercase;color:#666;letter-spacing:.5px;}
+  #print-area .pgrid .pv{font-size:15px;font-weight:bold;margin-top:2px;}
+  #print-area .sig{margin-top:30px;display:flex;gap:40px;}
+  #print-area .sig div{border-top:1px solid #555;padding-top:4px;font-size:11px;color:#555;min-width:160px;}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <h1>Hillcrest Ledger</h1>
+  <p>1978 HILLCREST &middot; VIN 02940886L &middot; YAKIMA, WA &mdash; SELLER-FINANCED NOTE</p>
+</header>
+
+<!-- STATUS CARD -->
+<div class="card">
+  <div class="status-grid">
+    <div class="ring-wrap">
+      <svg width="110" height="110" viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="52" fill="none" stroke="var(--surface-2)" stroke-width="10"/>
+        <circle id="ring-progress" cx="60" cy="60" r="52" fill="none" stroke="var(--green)" stroke-width="10"
+          stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7"/>
+      </svg>
+      <div class="ring-label">
+        <div class="pct" id="pct-paid">0%</div>
+        <div class="lab">paid off</div>
+      </div>
+    </div>
+    <div class="status-text">
+      <div class="balance-label">Remaining balance</div>
+      <div class="balance" id="balance-display">$31,000.00</div>
+      <div class="next-due" id="next-due-block">Loading&hellip;</div>
+    </div>
+  </div>
+  <div class="river">
+    <div class="river-title">Principal vs. interest over 180 payments</div>
+    <svg id="river-svg" viewBox="0 0 300 70" preserveAspectRatio="none"></svg>
+    <div class="river-legend">
+      <span><i class="swatch" style="background:var(--green)"></i>Principal</span>
+      <span><i class="swatch" style="background:var(--amber)"></i>Interest</span>
+      <span id="river-pos" style="margin-left:auto"></span>
+    </div>
+  </div>
+  <div class="summary-grid">
+    <div class="item"><div class="l">Total paid</div><div class="v" id="sum-total">$0.00</div></div>
+    <div class="item"><div class="l">Payments</div><div class="v" id="sum-count">0 / 180</div></div>
+    <div class="item"><div class="l">Principal paid</div><div class="v" id="sum-princ">$0.00</div></div>
+    <div class="item"><div class="l">Interest paid</div><div class="v" id="sum-int">$0.00</div></div>
+  </div>
+</div>
+
+<!-- TABS -->
+<div class="tabs">
+  <button class="tab-btn active" data-tab="log">Log Payment</button>
+  <button class="tab-btn" data-tab="history">History</button>
+  <button class="tab-btn" data-tab="schedule">Schedule</button>
+  <button class="tab-btn" data-tab="tax">Tax Summary</button>
+  <button class="tab-btn" data-tab="documents">Documents</button>
+  <button class="tab-btn" data-tab="settings">Settings</button>
+</div>
+
+<!-- LOG PAYMENT -->
+<div class="panel active" id="panel-log">
+  <div class="card">
+    <h2 class="section">Record a payment</h2>
+    <label for="pay-date">Date received</label>
+    <input type="date" id="pay-date"/>
+    <label for="pay-amount">Amount received ($)</label>
+    <input type="number" id="pay-amount" step="0.01" value="372.39"/>
+    <div class="checkbox-row">
+      <input type="checkbox" id="pay-late"/>
+      <label for="pay-late" style="margin:0;text-transform:none;font-size:13px;">More than 10 days late — add $25 late fee</label>
+    </div>
+    <label for="pay-note">Note (optional)</label>
+    <input type="text" id="pay-note" placeholder="e.g. Zelle from buyer"/>
+    <button class="primary" id="btn-record">Record payment</button>
+    <div id="receipt-cta" style="display:none;margin-top:10px;">
+      <button class="secondary" id="btn-receipt-now" style="width:100%;">&#x1F9FE; Print receipt for this payment</button>
+    </div>
+    <p class="note" id="alloc-preview"></p>
+  </div>
+</div>
+
+<!-- HISTORY -->
+<div class="panel" id="panel-history">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h2 class="section" style="margin:0;">Payment history</h2>
+      <button class="secondary" id="btn-csv">Export CSV</button>
+    </div>
+    <div class="table-scroll">
+      <table id="history-table">
+        <thead><tr><th>#</th><th>Date</th><th>Paid</th><th>Late fee</th><th>Interest</th><th>Principal</th><th>Balance</th><th>Receipt</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="empty" id="history-empty">No payments logged yet.</div>
+  </div>
+</div>
+
+<!-- SCHEDULE -->
+<div class="panel" id="panel-schedule">
+  <div class="card">
+    <h2 class="section">Projected schedule</h2>
+    <p class="note" style="margin-top:0;">$31,000 at 12% APR, $372.39/month, 180 months. Highlighted row = next payment due.</p>
+    <div class="table-scroll" style="max-height:420px;overflow-y:auto;">
+      <table id="schedule-table">
+        <thead><tr><th>#</th><th>Due date</th><th>Payment</th><th>Interest</th><th>Principal</th><th>Balance</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- TAX -->
+<div class="panel" id="panel-tax">
+  <div class="card">
+    <h2 class="section">Tax summary by year</h2>
+    <div class="table-scroll">
+      <table id="tax-table">
+        <thead><tr><th>Year</th><th>Pmts</th><th>Principal</th><th>Interest</th><th>Late fees</th><th>Year-end balance</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="empty" id="tax-empty" style="display:none;">No payments logged yet.</div>
+    <p class="note"><b>Interest income</b> = what you report each year on Schedule B. <b>Principal</b> = installment sale principal return for Form 6252 (your tax preparer needs your cost basis to complete that form). This is not tax advice.</p>
+  </div>
+</div>
+
+<!-- DOCUMENTS -->
+<div class="panel" id="panel-documents">
+  <div class="card">
+    <h2 class="section">Stored documents</h2>
+    <p class="note" style="margin-top:0;">Upload copies of your financing agreement, title, IDs, or any other paperwork. Files are stored privately on this device (up to ~3 MB each).</p>
+    <button class="primary" id="btn-upload">&#x1F4CE; Upload a document</button>
+    <input type="file" id="doc-file-input" accept="image/*,application/pdf" style="display:none;"/>
+    <div id="doc-list" style="margin-top:14px;"></div>
+    <div class="empty" id="doc-empty">No documents uploaded yet.</div>
+  </div>
+</div>
+
+<!-- SETTINGS -->
+<div class="panel" id="panel-settings">
+  <div class="card">
+    <h2 class="section">Loan settings</h2>
+    <label for="set-start">First payment due date</label>
+    <input type="date" id="set-start"/>
+    <label for="set-buyer">Buyer name</label>
+    <input type="text" id="set-buyer" placeholder="e.g. J. Alvarez"/>
+    <label for="set-seller">Seller name (for receipts)</label>
+    <input type="text" id="set-seller" placeholder="e.g. Your Name"/>
+    <button class="primary" id="btn-save-settings">Save settings</button>
+  </div>
+  <div class="card">
+    <h2 class="section">Loan terms (fixed)</h2>
+    <table>
+      <tr><td>Sale price</td><td style="text-align:right;font-family:var(--font-mono);">$35,000.00</td></tr>
+      <tr><td>Down payment received</td><td style="text-align:right;font-family:var(--font-mono);">$4,000.00</td></tr>
+      <tr><td>Amount financed</td><td style="text-align:right;font-family:var(--font-mono);">$31,000.00</td></tr>
+      <tr><td>APR</td><td style="text-align:right;font-family:var(--font-mono);">12%</td></tr>
+      <tr><td>Term</td><td style="text-align:right;font-family:var(--font-mono);">180 months (15 years)</td></tr>
+      <tr><td>Monthly payment</td><td style="text-align:right;font-family:var(--font-mono);">$372.39</td></tr>
+      <tr><td>Late fee (after 10 days)</td><td style="text-align:right;font-family:var(--font-mono);">$25.00</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h2 class="section">Backups &amp; statements</h2>
+    <p class="note" style="margin-top:0;">Download a backup after logging each payment. If this page is ever lost or the device changes, you can restore everything from that file.</p>
+    <button class="secondary" id="btn-backup-dl" style="width:100%;margin-bottom:10px;">&#x2B07; Download backup (.json)</button>
+    <button class="secondary" id="btn-backup-restore" style="width:100%;margin-bottom:10px;">&#x2B06; Restore from backup</button>
+    <input type="file" id="backup-file-input" accept="application/json" style="display:none;"/>
+    <button class="secondary" id="btn-print-statement" style="width:100%;">&#x1F5A8; Print / save monthly statement (PDF)</button>
+  </div>
+  <div class="card">
+    <h2 class="section">Danger zone</h2>
+    <p class="note" style="margin-top:0;">Download a backup before clearing data. This cannot be undone.</p>
+    <button class="secondary" id="btn-reset" style="color:var(--red);border-color:var(--red);width:100%;">Clear all payment history</button>
+  </div>
+</div>
+
+</div><!-- /wrap -->
+
+<div class="toast" id="toast"></div>
+<div class="print-only" id="print-area"></div>
+
+<script>
+// ── CONSTANTS ──────────────────────────────────────────────────────────────
+const PRINCIPAL = 31000;
+const RATE      = 0.01;       // 12% APR / 12
+const TERM      = 180;
+const PAYMENT   = 372.39;
+const LATE_FEE  = 25;
+const MAX_BYTES = 3 * 1024 * 1024;
+
+const KEY_SETTINGS = 'hl_settings';
+const KEY_PAYMENTS = 'hl_payments';
+const KEY_DOC_IDX  = 'hl_doc_index';
+const KEY_DOC_DATA = 'hl_doc_';
+
+// ── STATE ──────────────────────────────────────────────────────────────────
+let settings     = null;
+let payments     = [];
+let docIndex     = [];
+let lastRecordId = null;
+
+// ── HELPERS ────────────────────────────────────────────────────────────────
+const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
+
+function fmtMoney(x) {
+  const s = x < 0 ? '-' : '';
+  return s + '$' + Math.abs(x).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+function fmtDate(d) {
+  return d.toLocaleDateString('en-US', {year:'numeric', month:'short', day:'numeric'});
+}
+function parseDate(str) { return new Date(str + 'T00:00:00'); }
+function toISO(d) {
+  return d.getFullYear() + '-' +
+    String(d.getMonth()+1).padStart(2,'0') + '-' +
+    String(d.getDate()).padStart(2,'0');
+}
+function addMonths(d, n) {
+  const out = new Date(d);
+  const day = out.getDate();
+  out.setDate(1);
+  out.setMonth(out.getMonth() + n);
+  out.setDate(Math.min(day, new Date(out.getFullYear(), out.getMonth()+1, 0).getDate()));
+  return out;
+}
+function fmtBytes(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1024*1024) return (b/1024).toFixed(0) + ' KB';
+  return (b/1024/1024).toFixed(1) + ' MB';
+}
+
+// ── SCHEDULE ───────────────────────────────────────────────────────────────
+function generateSchedule() {
+  const rows = [];
+  let bal = PRINCIPAL;
+  const start = settings?.startDate ? parseDate(settings.startDate) : null;
+  for (let n = 1; n <= TERM; n++) {
+    const interest  = r2(bal * RATE);
+    let principal   = r2(PAYMENT - interest);
+    let payment     = PAYMENT;
+    if (n === TERM || principal >= bal) { principal = bal; payment = r2(principal + interest); }
+    bal = r2(bal - principal);
+    if (bal < 0) bal = 0;
+    rows.push({ n, interest, principal, payment, balance: bal, dueDate: start ? addMonths(start, n-1) : null });
+  }
+  return rows;
+}
+
+function buildLedger() {
+  const sorted = [...payments].sort((a,b) => a.date.localeCompare(b.date) || a.id - b.id);
+  let bal = PRINCIPAL;
+  return sorted.map(p => {
+    const lateFee   = p.lateFee ? LATE_FEE : 0;
+    const interest  = r2(bal * RATE);
+    const principal = r2(p.amount - interest - lateFee);
+    bal = r2(bal - principal);
+    if (bal < 0) bal = 0;
+    return {...p, lateFee, interest, principal, balanceAfter: bal};
+  });
+}
+
+// ── STORAGE ────────────────────────────────────────────────────────────────
+async function loadData() {
+  try { const r = await window.storage.get(KEY_SETTINGS, false); settings  = r ? JSON.parse(r.value) : null; } catch(e) { settings = null; }
+  try { const r = await window.storage.get(KEY_PAYMENTS, false); payments  = r ? JSON.parse(r.value) : [];   } catch(e) { payments = [];   }
+  try { const r = await window.storage.get(KEY_DOC_IDX,  false); docIndex  = r ? JSON.parse(r.value) : [];   } catch(e) { docIndex = [];   }
+}
+async function saveSettings(s) { settings = s; try { await window.storage.set(KEY_SETTINGS, JSON.stringify(s), false); } catch(e){} }
+async function savePayments()  { try { await window.storage.set(KEY_PAYMENTS, JSON.stringify(payments),  false); } catch(e){} }
+async function saveDocIndex()  { try { await window.storage.set(KEY_DOC_IDX,  JSON.stringify(docIndex),  false); } catch(e){} }
+
+// ── TOAST ──────────────────────────────────────────────────────────────────
+let toastT;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+// ── RENDER ─────────────────────────────────────────────────────────────────
+function render() {
+  const ledger   = buildLedger();
+  const schedule = generateSchedule();
+  const bal      = ledger.length ? ledger[ledger.length-1].balanceAfter : PRINCIPAL;
+  const totPaid  = r2(ledger.reduce((s,r) => s + r.amount,    0));
+  const totPrinc = r2(ledger.reduce((s,r) => s + r.principal, 0));
+  const totInt   = r2(ledger.reduce((s,r) => s + r.interest,  0));
+  const pct      = Math.max(0, Math.min(100, (PRINCIPAL - bal) / PRINCIPAL * 100));
+
+  // Ring
+  const circ   = 2 * Math.PI * 52;
+  const offset = circ * (1 - pct/100);
+  const ring   = document.getElementById('ring-progress');
+  ring.setAttribute('stroke-dasharray',  circ.toFixed(1));
+  ring.setAttribute('stroke-dashoffset', offset.toFixed(1));
+  document.getElementById('pct-paid').textContent      = pct.toFixed(1) + '%';
+  document.getElementById('balance-display').textContent = fmtMoney(bal);
+  document.getElementById('sum-total').textContent      = fmtMoney(totPaid);
+  document.getElementById('sum-count').textContent      = ledger.length + ' / ' + TERM;
+  document.getElementById('sum-princ').textContent      = fmtMoney(totPrinc);
+  document.getElementById('sum-int').textContent        = fmtMoney(totInt);
+
+  // Next due
+  const nd  = document.getElementById('next-due-block');
+  const idx = ledger.length;
+  if (settings?.startDate) {
+    if (idx >= TERM) {
+      nd.innerHTML = '<span class="pill ok">Paid in full 🎉</span>';
+    } else {
+      const next = schedule[idx];
+      const due  = next.dueDate;
+      const today = new Date(); today.setHours(0,0,0,0);
+      const d     = new Date(due); d.setHours(0,0,0,0);
+      const diff  = Math.round((d - today) / 86400000);
+      let cls = 'ok', label = 'Due in ' + diff + ' days';
+      if      (diff < 0)  { cls = 'late'; label = Math.abs(diff) + ' days overdue'; }
+      else if (diff === 0){ cls = 'soon'; label = 'Due today'; }
+      else if (diff <= 5) { cls = 'soon'; label = 'Due in ' + diff + ' days'; }
+      nd.innerHTML = `Payment <b style="color:var(--text)">#${next.n}</b> of ${TERM}<br>
+        <span class="amt">${fmtMoney(PAYMENT)}</span> due ${fmtDate(due)}
+        <div><span class="pill ${cls}">${label}</span></div>`;
+    }
+  } else {
+    nd.innerHTML = '<span class="pill soon">Set a start date in Settings</span>';
+  }
+
+  renderRiver(schedule, idx);
+  renderAllocPreview(bal);
+  renderHistory(ledger);
+  renderSchedule(schedule, idx);
+  renderTax(ledger);
+}
+
+function renderRiver(schedule, curIdx) {
+  const svg = document.getElementById('river-svg');
+  const W = 300, H = 70, n = schedule.length;
+  const pts = schedule.map((row, i) => {
+    const x  = i * W / n;
+    const ph = (row.principal / row.payment) * (H - 4);
+    const ih = (row.interest  / row.payment) * (H - 4);
+    return {x, ph, ih};
+  });
+  let pPath = `M0,${H}`;
+  pts.forEach(p => { pPath += ` L${p.x.toFixed(1)},${(H - p.ph).toFixed(1)}`; });
+  pPath += ` L${W},${H} Z`;
+
+  let iTop = `M0,${(H - pts[0].ph - pts[0].ih).toFixed(1)}`;
+  pts.forEach(p => { iTop += ` L${p.x.toFixed(1)},${(H - p.ph - p.ih).toFixed(1)}`; });
+  let iBot = `L${W},${(H - pts[n-1].ph).toFixed(1)}`;
+  for (let i = n-1; i >= 0; i--) iBot += ` L${pts[i].x.toFixed(1)},${(H - pts[i].ph).toFixed(1)}`;
+  iTop += ' ' + iBot + ' Z';
+
+  let marker = '';
+  if (curIdx >= 0 && curIdx < n) {
+    const mx = (curIdx * W / n).toFixed(1);
+    marker = `<line x1="${mx}" y1="0" x2="${mx}" y2="${H}" stroke="#F2EFE6" stroke-width="1.5" stroke-dasharray="3,2" opacity="0.5"/>`;
+  }
+  svg.innerHTML = `<path d="${pPath}" fill="var(--green)" opacity="0.85"/><path d="${iTop}" fill="var(--amber)" opacity="0.75"/>${marker}`;
+  document.getElementById('river-pos').textContent = curIdx < n ? `Payment ${curIdx+1} of ${n}` : 'Complete';
+}
+
+function renderAllocPreview(bal) {
+  const amt  = parseFloat(document.getElementById('pay-amount').value) || 0;
+  const late = document.getElementById('pay-late').checked ? LATE_FEE : 0;
+  const int  = r2(bal * RATE);
+  const prin = r2(amt - int - late);
+  document.getElementById('alloc-preview').innerHTML =
+    `On balance <b>${fmtMoney(bal)}</b> → ` +
+    (late ? `<b>${fmtMoney(late)}</b> late fee + ` : '') +
+    `<b>${fmtMoney(int)}</b> interest + <b>${fmtMoney(prin)}</b> principal. New balance: <b>${fmtMoney(r2(bal - prin))}</b>`;
+}
+
+function renderHistory(ledger) {
+  const tbody = document.querySelector('#history-table tbody');
+  const empty = document.getElementById('history-empty');
+  tbody.innerHTML = '';
+  empty.style.display = ledger.length ? 'none' : 'block';
+  ledger.forEach((row, i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${i+1}</td>
+      <td>${fmtDate(parseDate(row.date))}</td>
+      <td>${fmtMoney(row.amount)}</td>
+      <td>${row.lateFee ? fmtMoney(row.lateFee) : '—'}</td>
+      <td>${fmtMoney(row.interest)}</td>
+      <td>${fmtMoney(row.principal)}</td>
+      <td>${fmtMoney(row.balanceAfter)}</td>
+      <td><button class="secondary" data-rcpt="${row.id}" style="padding:5px 8px;font-size:11px;">Receipt</button></td>
+      <td><button class="danger-link" data-del="${row.id}">Del</button></td>`;
+    tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('[data-rcpt]').forEach(b => b.addEventListener('click', () => generateReceipt(+b.dataset.rcpt)));
+  tbody.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
+    payments = payments.filter(p => p.id !== +b.dataset.del);
+    await savePayments();
+    render();
+    toast('Payment deleted');
+  }));
+}
+
+function renderSchedule(schedule, curIdx) {
+  const tbody = document.querySelector('#schedule-table tbody');
+  tbody.innerHTML = '';
+  schedule.forEach((row, i) => {
+    const tr = document.createElement('tr');
+    tr.className = i < curIdx ? '' : i === curIdx ? 'current' : 'future';
+    tr.innerHTML = `
+      <td>${row.n}</td>
+      <td>${row.dueDate ? fmtDate(row.dueDate) : '—'}</td>
+      <td>${fmtMoney(row.payment)}</td>
+      <td>${fmtMoney(row.interest)}</td>
+      <td>${fmtMoney(row.principal)}</td>
+      <td>${fmtMoney(row.balance)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderTax(ledger) {
+  const tbody = document.querySelector('#tax-table tbody');
+  const empty = document.getElementById('tax-empty');
+  tbody.innerHTML = '';
+  const byYear = {};
+  ledger.forEach(r => {
+    const y = r.date.slice(0,4);
+    if (!byYear[y]) byYear[y] = {count:0, principal:0, interest:0, lateFee:0, balance:0};
+    byYear[y].count++;
+    byYear[y].principal = r2(byYear[y].principal + r.principal);
+    byYear[y].interest  = r2(byYear[y].interest  + r.interest);
+    byYear[y].lateFee   = r2(byYear[y].lateFee   + r.lateFee);
+    byYear[y].balance   = r.balanceAfter;
+  });
+  const years = Object.keys(byYear).sort();
+  empty.style.display = years.length ? 'none' : 'block';
+  years.forEach(y => {
+    const d  = byYear[y];
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${y}</td><td>${d.count}</td><td>${fmtMoney(d.principal)}</td><td>${fmtMoney(d.interest)}</td><td>${d.lateFee ? fmtMoney(d.lateFee) : '—'}</td><td>${fmtMoney(d.balance)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderDocs() {
+  const list  = document.getElementById('doc-list');
+  const empty = document.getElementById('doc-empty');
+  list.innerHTML = '';
+  empty.style.display = docIndex.length ? 'none' : 'block';
+  docIndex.forEach(doc => {
+    const div = document.createElement('div');
+    div.className = 'doc-item';
+    div.innerHTML = `
+      <div class="doc-info">
+        <div class="doc-name">${doc.name}</div>
+        <div class="doc-meta">${fmtBytes(doc.size)} · added ${fmtDate(parseDate(doc.date))}</div>
+      </div>
+      <div class="doc-actions">
+        <button class="secondary" data-view="${doc.id}" style="padding:6px 10px;">View</button>
+        <button class="danger-link" data-ddoc="${doc.id}">Del</button>
+      </div>`;
+    list.appendChild(div);
+  });
+  list.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => viewDoc(+b.dataset.view)));
+  list.querySelectorAll('[data-ddoc]').forEach(b => b.addEventListener('click', () => deleteDoc(+b.dataset.ddoc)));
+}
+
+// ── PRINT / RECEIPT ────────────────────────────────────────────────────────
+function printArea(html) {
+  document.getElementById('print-area').innerHTML = html;
+  setTimeout(() => window.print(), 60);
+}
+
+function generateStatement() {
+  const ledger   = buildLedger();
+  const schedule = generateSchedule();
+  const bal      = ledger.length ? ledger[ledger.length-1].balanceAfter : PRINCIPAL;
+  const totPaid  = r2(ledger.reduce((s,r) => s + r.amount,    0));
+  const totPrinc = r2(ledger.reduce((s,r) => s + r.principal, 0));
+  const totInt   = r2(ledger.reduce((s,r) => s + r.interest,  0));
+  const pct      = Math.max(0, Math.min(100, (PRINCIPAL - bal) / PRINCIPAL * 100));
+  const idx      = ledger.length;
+  const next     = idx < TERM ? schedule[idx] : null;
+  let rows = ledger.map((row, i) =>
+    `<tr><td>${i+1}</td><td>${fmtDate(parseDate(row.date))}</td><td>${fmtMoney(row.amount)}</td>
+     <td>${row.lateFee ? fmtMoney(row.lateFee) : '—'}</td><td>${fmtMoney(row.interest)}</td>
+     <td>${fmtMoney(row.principal)}</td><td>${fmtMoney(row.balanceAfter)}</td><td>${row.note||''}</td></tr>`
+  ).join('') || '<tr><td colspan="8">No payments yet.</td></tr>';
+
+  printArea(`
+    <h1>Hillcrest Ledger — Statement</h1>
+    <div class="meta">1978 Hillcrest · VIN 02940886L · Yakima, WA — Seller-Financed Note<br>Generated ${fmtDate(new Date())}</div>
+    <div class="pgrid">
+      <div><div class="pl">Remaining balance</div><div class="pv">${fmtMoney(bal)}</div></div>
+      <div><div class="pl">Paid off</div><div class="pv">${pct.toFixed(1)}%</div></div>
+      <div><div class="pl">Total paid</div><div class="pv">${fmtMoney(totPaid)}</div></div>
+      <div><div class="pl">Payments made</div><div class="pv">${ledger.length} / ${TERM}</div></div>
+      <div><div class="pl">Total interest paid</div><div class="pv">${fmtMoney(totInt)}</div></div>
+      <div><div class="pl">Total principal paid</div><div class="pv">${fmtMoney(totPrinc)}</div></div>
+    </div>
+    <div class="meta">${next ? `Next payment: <b>${fmtMoney(PAYMENT)}</b> due ${fmtDate(next.dueDate)} (payment #${next.n} of ${TERM})` : '<b>Loan fully paid.</b>'}</div>
+    <h2>Payment History</h2>
+    <table><thead><tr><th>#</th><th>Date</th><th>Paid</th><th>Late fee</th><th>Interest</th><th>Principal</th><th>Balance</th><th>Note</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+  `);
+}
+
+function generateReceipt(paymentId) {
+  const ledger = buildLedger();
+  const idx    = ledger.findIndex(r => r.id === paymentId);
+  if (idx === -1) { toast('Payment not found'); return; }
+  const row    = ledger[idx];
+  const buyer  = settings?.buyer  || '________________________';
+  const seller = settings?.seller || '________________________';
+  printArea(`
+    <h1>Payment Receipt</h1>
+    <div class="meta">
+      Receipt #${idx+1} &nbsp;|&nbsp; Payment ${idx+1} of ${TERM}<br>
+      1978 Hillcrest · VIN 02940886L · Yakima, WA<br>
+      Issued: ${fmtDate(new Date())}
+    </div>
+    <div class="pgrid">
+      <div><div class="pl">Received from</div><div class="pv" style="font-size:13px;">${buyer}</div></div>
+      <div><div class="pl">Received by</div><div class="pv" style="font-size:13px;">${seller}</div></div>
+      <div><div class="pl">Date received</div><div class="pv" style="font-size:13px;">${fmtDate(parseDate(row.date))}</div></div>
+      <div><div class="pl">Remaining balance</div><div class="pv">${fmtMoney(row.balanceAfter)}</div></div>
+    </div>
+    <h2>Payment breakdown</h2>
+    <table>
+      <tr><th>Item</th><th>Amount</th></tr>
+      ${row.lateFee ? `<tr><td>Late fee</td><td>${fmtMoney(row.lateFee)}</td></tr>` : ''}
+      <tr><td>Interest</td><td>${fmtMoney(row.interest)}</td></tr>
+      <tr><td>Principal</td><td>${fmtMoney(row.principal)}</td></tr>
+      <tr><td><b>Total received</b></td><td><b>${fmtMoney(row.amount)}</b></td></tr>
+    </table>
+    ${row.note ? `<div class="meta">Note: ${row.note}</div>` : ''}
+    <div class="sig">
+      <div>Seller signature</div>
+      <div>Buyer signature</div>
+    </div>
+  `);
+}
+
+// ── DOCUMENTS ──────────────────────────────────────────────────────────────
+async function viewDoc(id) {
+  try {
+    const r = await window.storage.get(KEY_DOC_DATA + id, false);
+    if (!r) { toast('File not found'); return; }
+    const doc = docIndex.find(d => d.id === id);
+    const a   = Object.assign(document.createElement('a'), {href: r.value, download: doc?.name || 'document', target:'_blank'});
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  } catch(e) { toast('Could not open file'); }
+}
+
+async function deleteDoc(id) {
+  if (!confirm('Delete this document? Cannot be undone.')) return;
+  try { await window.storage.delete(KEY_DOC_DATA + id, false); } catch(e) {}
+  docIndex = docIndex.filter(d => d.id !== id);
+  await saveDocIndex();
+  renderDocs();
+  toast('Document deleted');
+}
+
+// ── SETUP MODAL ────────────────────────────────────────────────────────────
+function showSetupModal() {
+  if (settings?.startDate) return;
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `
+    <div class="modal">
+      <h2>Welcome to Hillcrest Ledger</h2>
+      <p class="note" style="margin-top:0;">When is the first $372.39 payment due? This sets the full 15-year schedule.</p>
+      <label for="su-start">First payment due date</label>
+      <input type="date" id="su-start"/>
+      <label for="su-buyer">Buyer name</label>
+      <input type="text" id="su-buyer" placeholder="e.g. J. Alvarez"/>
+      <label for="su-seller">Seller name (for receipts)</label>
+      <input type="text" id="su-seller" placeholder="e.g. Your Name"/>
+      <button class="primary" id="su-save">Save and continue</button>
+    </div>`;
+  document.body.appendChild(bg);
+  document.getElementById('su-save').addEventListener('click', async () => {
+    const startDate = document.getElementById('su-start').value;
+    if (!startDate) { toast('Please pick a date'); return; }
+    const s = { startDate, buyer: document.getElementById('su-buyer').value.trim(), seller: document.getElementById('su-seller').value.trim() };
+    await saveSettings(s);
+    document.getElementById('set-start').value  = s.startDate;
+    document.getElementById('set-buyer').value  = s.buyer;
+    document.getElementById('set-seller').value = s.seller;
+    document.body.removeChild(bg);
+    render();
+  });
+}
+
+// ── INIT ───────────────────────────────────────────────────────────────────
+(async function init() {
+  await loadData();
+
+  // Tabs
+  document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+  }));
+
+  // Log Payment
+  document.getElementById('pay-date').value = toISO(new Date());
+  document.getElementById('pay-amount').addEventListener('input', render);
+  document.getElementById('pay-late').addEventListener('change', render);
+  document.getElementById('btn-record').addEventListener('click', async () => {
+    const date   = document.getElementById('pay-date').value;
+    const amount = parseFloat(document.getElementById('pay-amount').value);
+    const lateFee = document.getElementById('pay-late').checked;
+    const note   = document.getElementById('pay-note').value.trim();
+    if (!date || isNaN(amount) || amount <= 0) { toast('Enter a valid date and amount'); return; }
+    const id = Date.now();
+    payments.push({id, date, amount: r2(amount), lateFee, note});
+    await savePayments();
+    lastRecordId = id;
+    document.getElementById('pay-note').value = '';
+    document.getElementById('pay-late').checked = false;
+    document.getElementById('receipt-cta').style.display = 'block';
+    render();
+    toast('✓ Payment recorded');
+  });
+  document.getElementById('btn-receipt-now').addEventListener('click', () => {
+    if (lastRecordId !== null) generateReceipt(lastRecordId);
+  });
+
+  // CSV Export
+  document.getElementById('btn-csv').addEventListener('click', () => {
+    const ledger = buildLedger();
+    if (!ledger.length) { toast('No payments to export'); return; }
+    let csv = 'Payment #,Date,Amount,Late Fee,Interest,Principal,Balance,Note\n';
+    ledger.forEach((r, i) => {
+      csv += `${i+1},${r.date},${r.amount},${r.lateFee},${r.interest},${r.principal},${r.balanceAfter},"${(r.note||'').replace(/"/g,'""')}"\n`;
+    });
+    try {
+      const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob([csv], {type:'text/csv'})), download: 'hillcrest-payments.csv'});
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    } catch(e) { toast('Export failed'); }
+  });
+
+  // Settings
+  if (settings) {
+    document.getElementById('set-start').value  = settings.startDate || '';
+    document.getElementById('set-buyer').value  = settings.buyer    || '';
+    document.getElementById('set-seller').value = settings.seller   || '';
+  }
+  document.getElementById('btn-save-settings').addEventListener('click', async () => {
+    const startDate = document.getElementById('set-start').value;
+    if (!startDate) { toast('Set a first payment date'); return; }
+    await saveSettings({ startDate, buyer: document.getElementById('set-buyer').value.trim(), seller: document.getElementById('set-seller').value.trim() });
+    render();
+    toast('Settings saved');
+  });
+
+  // Print statement
+  document.getElementById('btn-print-statement').addEventListener('click', generateStatement);
+
+  // Backup download
+  document.getElementById('btn-backup-dl').addEventListener('click', () => {
+    try {
+      const data = {app:'hillcrest-ledger', v:2, exportedAt: new Date().toISOString(), settings, payments, docIndex};
+      const a    = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:'application/json'})), download: `hillcrest-backup-${toISO(new Date())}.json`});
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      toast('Backup downloaded');
+    } catch(e) { toast('Backup failed'); }
+  });
+
+  // Backup restore
+  document.getElementById('btn-backup-restore').addEventListener('click', () => document.getElementById('backup-file-input').click());
+  document.getElementById('backup-file-input').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!Array.isArray(data.payments)) throw new Error('bad file');
+      if (!confirm('Restore from this backup? All current data will be replaced.')) return;
+      settings = data.settings;
+      payments = data.payments;
+      docIndex = data.docIndex || [];
+      await saveSettings(settings);
+      await savePayments();
+      await saveDocIndex();
+      document.getElementById('set-start').value  = settings?.startDate || '';
+      document.getElementById('set-buyer').value  = settings?.buyer    || '';
+      document.getElementById('set-seller').value = settings?.seller   || '';
+      render();
+      renderDocs();
+      toast('Backup restored');
+    } catch(err) { toast('Could not read backup file'); }
+    e.target.value = '';
+  });
+
+  // Clear data
+  document.getElementById('btn-reset').addEventListener('click', async () => {
+    if (confirm('Delete ALL payment history? Download a backup first.')) {
+      payments = [];
+      await savePayments();
+      lastRecordId = null;
+      document.getElementById('receipt-cta').style.display = 'none';
+      render();
+      toast('Payment history cleared');
+    }
+  });
+
+  // Documents
+  document.getElementById('btn-upload').addEventListener('click', () => document.getElementById('doc-file-input').click());
+  document.getElementById('doc-file-input').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > MAX_BYTES) { toast('File too large (max 3 MB)'); e.target.value=''; return; }
+    try {
+      const dataUrl = await new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload  = () => res(fr.result);
+        fr.onerror = () => rej(fr.error);
+        fr.readAsDataURL(file);
+      });
+      const id = Date.now();
+      await window.storage.set(KEY_DOC_DATA + id, dataUrl, false);
+      docIndex.push({id, name: file.name, type: file.type, size: file.size, date: toISO(new Date())});
+      await saveDocIndex();
+      renderDocs();
+      toast('Document uploaded');
+    } catch(err) { toast('Upload failed'); }
+    e.target.value = '';
+  });
+
+  render();
+  renderDocs();
+  showSetupModal();
+})();
+</script>
+</body>
+</html>
