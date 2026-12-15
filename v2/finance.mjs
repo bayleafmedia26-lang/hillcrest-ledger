@@ -138,7 +138,8 @@ export function replay(a, events, asOf, extra = 0) {
   const rent = a.mode === "Rent",
     rows = [],
     receipts = [],
-    seen = new Set(),
+    seen = new Map(),
+    journal = [],
     active = events
       .filter((e) => !e.void && e.date <= asOf)
       .sort((x, y) => x.date.localeCompare(y.date));
@@ -147,6 +148,8 @@ export function replay(a, events, asOf, extra = 0) {
     feeDue = 0,
     due = 0,
     index = 0,
+    credit = 0,
+    refunded = 0,
     total = 0;
   function cap() {
     if (rent) return;
@@ -164,18 +167,49 @@ export function replay(a, events, asOf, extra = 0) {
       Number.isSafeInteger(amount) &&
         amount > 0 &&
         amount <= 1e10 &&
-        ["Payment", "Extra", "Fee"].includes(kind),
+        ["Payment", "Extra", "Fee", "Apply credit", "Refund"].includes(kind),
       "Invalid entry",
     );
     const key = [date, kind, amount].join("/");
-    check(!seen.has(key), "Duplicate date, type and amount");
-    seen.add(key);
+    const ref = e.note?.trim().toLowerCase() ?? "";
+    const group = seen.get(key) ?? { refs: new Set(), ordinary: 0 };
+    if (!e.distinct) group.ordinary++;
+    if (e.distinct)
+      check(ref, "Provide a unique evidence reference for a separate receipt");
+    if (group.refs.size)
+      check(
+        kind !== "Fee" && !group.refs.has(ref) && group.ordinary <= 1,
+        "Duplicate date, type and amount. For a separate receipt, add a unique evidence reference and confirm the matching entry.",
+      );
+    group.refs.add(ref);
+    seen.set(key, group);
+    const applying = kind === "Apply credit";
+    if (applying || kind === "Refund") {
+      check(ref, "Enter a reference for this credit movement");
+      check(amount <= credit, "Insufficient credit on that date");
+      credit -= amount;
+      if (!applying) {
+        refunded += amount;
+        journal.push({
+          ...e,
+          cash: -amount,
+          principal: 0,
+          interest: 0,
+          fee: 0,
+          unapplied: -amount,
+        });
+        return;
+      }
+    }
     if (kind === "Fee") {
       check(amount === a.fee, "Fee differs from terms");
       feeDue += amount;
       return;
     }
-    check(!rent || kind === "Payment", "Rental principal is unavailable");
+    check(
+      !rent || kind === "Payment" || applying,
+      "Rental principal is unavailable",
+    );
     const p = allocate({
       balance: rent ? due : balance,
       amount,
@@ -195,13 +229,23 @@ export function replay(a, events, asOf, extra = 0) {
       left -= used;
     }
     cap();
-    total += amount;
+    if (applying) check(!p.unapplied, "Apply only the amount currently owed");
+    else total += amount;
+    credit += p.unapplied;
     check(
       Number.isSafeInteger(total) &&
         p.principal + p.interest + p.fee + p.unapplied === amount,
       "Allocation mismatch",
     );
-    receipts.push({ ...e, ...p, balance: rent ? due : balance });
+    const row = {
+      ...e,
+      ...p,
+      cash: applying ? 0 : amount,
+      unapplied: applying ? -amount : p.unapplied,
+      balance: rent ? due : balance,
+    };
+    journal.push(row);
+    if (!applying) receipts.push(row);
   }
   function through(date, inclusive) {
     while (
@@ -231,7 +275,17 @@ export function replay(a, events, asOf, extra = 0) {
     accrue(date, i);
   }
   through(asOf, true);
+  check(
+    journal.reduce((n, r) => n + r.principal + r.fee + r.interest, 0) +
+      credit +
+      refunded ===
+      total,
+    "Ledger conservation failed",
+  );
   const result = {
+    journal,
+    credit,
+    refunded,
     balance,
     due,
     feeDue,

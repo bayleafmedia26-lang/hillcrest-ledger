@@ -59,3 +59,6 @@ test("schema version", () =>
   assert.throws(() => validate({ ...x, version: 2 })));
 test("malformed settings", () =>
   assert.throws(() => validate({ ...x, a: { ...x.a, principal: 0 } })));
+test("negative cash exports as a number while formula text stays guarded",()=>{
+ assert.equal(csv([[-20,"-2+3"]]),'"-20.00","\'-2+3"')
+})

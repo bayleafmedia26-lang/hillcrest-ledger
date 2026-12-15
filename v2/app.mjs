@@ -62,7 +62,7 @@ const form = (key, s, label) =>
   `<form id="${key}">${s}<button class="primary">${label}</button></form>`;
 const values = (f) => Object.fromEntries(new FormData(f));
 const rules =
-  "Monthly interest on opening principal at each due date, through maturity only. Fees first, then accrued interest, then principal. Early excess reduces principal. Rent applies only to billed months. Credits stay unapplied. Fees are manual. Verify terms, dates and grace with the signed agreement.";
+  "Monthly interest on opening principal at each due date, through maturity only. Fees first, then accrued interest, then principal. Early excess reduces principal. Rent applies only to billed months. Credits remain open until explicitly applied or refunded. Fees are manual. Verify terms, dates and grace with the signed agreement.";
 const now = () => {
   let d = new Date();
   return new Date(+d - d.getTimezoneOffset() * 60000)
@@ -132,16 +132,18 @@ function history(list, controls = true) {
   return table(
     [
       "Date",
-      "Received",
+      "Type",
+      "Cash",
       unit,
       ...(rent ? [] : ["Interest"]),
       "Fees",
-      "Credit",
+      "Credit change",
       ...(controls ? ["Receipt"] : []),
     ],
     list.map((e) => [
       e.date,
-      money(e.amount),
+      e.kind,
+      money(e.cash),
       money(e.principal),
       ...(rent ? [] : [money(e.interest)]),
       money(e.fee),
@@ -155,13 +157,20 @@ function history(list, controls = true) {
 function totals(list) {
   return (
     '<div class="grid">' +
-    card("Total received", sum(list, "amount"), "Excludes down payment") +
-    card(unit + " received", sum(list, "principal")) +
-    (rent ? "" : card("Interest received", sum(list, "interest"))) +
     card(
-      "Fees received",
+      "Gross receipts",
+      sum(
+        list.filter((r) => r.cash > 0),
+        "cash",
+      ),
+      "Net cash " + money(sum(list, "cash")) + " · Excludes down payment",
+    ) +
+    card(unit + " allocated", sum(list, "principal")) +
+    (rent ? "" : card("Interest allocated", sum(list, "interest"))) +
+    card(
+      "Fees allocated",
       sum(list, "fee"),
-      "Unapplied " + money(sum(list, "unapplied")),
+      "Credit change " + money(sum(list, "unapplied")),
     ) +
     "</div>"
   );
@@ -214,7 +223,7 @@ function home() {
  <div><small>${rent ? "Rent outstanding" : "Remaining principal"}</small><div class="number">${money(rent ? m.due : m.balance)}</div>
  <progress aria-label="Progress" value="${percent}" max="100"></progress><p>${percent.toFixed(2)}% ${rent ? "of months settled" : "principal repaid · Curve includes projections"}</p></div></section>
  <div class="grid">${card("Currently due", m.due, money(past) + " past due before fees") + card("Outstanding fees", m.feeDue, rent ? "Manual assessments" : money(m.interestDue) + " unpaid interest¹") + card("Next projected payment", next?.payment ?? 0, next ? next.date + " · Includes arrears, excludes fees" : "No future dates")}</div>
- ${totals(m.receipts)}${chart()}<section><h2>Recent payments</h2>${history(m.receipts.slice(-5).reverse())}</section>
+ ${totals(m.journal)}<p>Available credit ${money(m.credit)} · Refunded ${money(m.refunded)}</p>${chart()}<section><h2>Recent activity</h2>${history(m.journal.slice(-5).reverse())}</section>
  <p>${rent ? "" : "¹ Accrued interest is included in obligations up to the installment cap. "}IndexedDB · revision ${x.revision} · ${btn("Back up now", "backup")} Browser data can be lost. Keep copies elsewhere.</p>`;
 }
 let editIndex, proposal, exportList;
@@ -227,7 +236,7 @@ function entry(i) {
       "</h2>" +
       form(
         "entry",
-        `<div class="fields">${select("Entry type", "kind", rent ? ["Payment", "Fee"] : ["Payment", "Extra", "Fee"], e.kind) + field("Date", "date", e.date ?? today, "date", 'required max="' + today + '"') + field("Amount ($)", "amount", (e.amount ?? a.installment) / 100) + field("Note or evidence reference", "note", e.note ?? "", "text", 'maxlength="500"')}</div><p>Fee assesses ${money(a.fee)} manually after verified grace (${a.grace} days). Enter that exact amount. Payment collects open fees. Extra is principal only.</p>`,
+        `<div class="fields">${select("Entry type", "kind", ["Payment", ...(rent ? [] : ["Extra"]), "Fee", "Apply credit", "Refund"], e.kind) + field("Date", "date", e.date ?? today, "date", 'required max="' + today + '"') + field("Amount ($)", "amount", (e.amount ?? a.installment) / 100) + field("Note or evidence reference", "note", e.note ?? "", "text", 'maxlength="500"')}</div><p>Fee assesses ${money(a.fee)} manually after verified grace (${a.grace} days). Enter that exact amount. Payment collects open fees. Extra is principal only. Available credit today ${money(model.credit)}. Apply credit uses existing funds. Refund records money already returned. Both require a reference.</p><label><input type="checkbox" name="distinct" ${e.distinct ? "checked" : ""}> I verified a separate same-day entry of the same amount against a unique reference in the note.</label>`,
         "Preview allocation",
       ),
   );
@@ -244,7 +253,7 @@ function review(next, reason, details = "") {
   );
 }
 function payments() {
-  return `<section><div class="fields">${field("Search date, amount or note", "query", "", "search", "") + select("Filter", "filter", ["All", "Payment", "Extra", "Fee", "Reversed"])}</div><div id="results"></div>${actions(btn("Export CSV", "csv"))}</section>`;
+  return `<section><div class="fields">${field("Search date, amount or note", "query", "", "search", "") + select("Filter", "filter", ["All", "Payment", "Extra", "Fee", "Apply credit", "Refund", "Reversed"])}</div><div id="results"></div>${actions(btn("Export CSV", "csv"))}</section>`;
 }
 function filter() {
   const q = $("[name=query]").value.toLowerCase(),
@@ -299,7 +308,7 @@ function scheduleView(extra = 0) {
             : "Due",
     ]),
   )}
- <p>¹ Adjusted for actual balance. Grace applies only to fee review.</p><details><summary>Actual receipts</summary>${history(m.receipts)}</details></section>
+ <p>¹ Adjusted for actual balance. Grace applies only to fee review.</p><details><summary>Actual activity</summary>${history(m.journal)}</details></section>
  <section><h2>Revised projection</h2><p>${m.forecast.length} payments remaining · ${m.forecast.at(-1)?.date ?? "No future dates"} · Arrears caught up on next due date. Excludes fees and credits.</p>
  ${rent ? "" : form("scenario", field("Additional principal each month ($)", "extra", extra / 100), "Recalculate")}
  ${future(m.forecast)}</section><section><h2>Original schedule</h2>${rent ? future(Array.from({ length: a.months }, (_, i) => ({ date: month(a.start, i), payment: a.installment, principal: a.installment }))) : "<p>Formula " + money(scheduledPayment(a.principal, a.apr, a.months)) + " · Contract " + money(a.installment) + "</p>" + future(schedule(a).map((r, i) => ({ ...r, date: month(a.start, i) })))}</section>`;
@@ -316,10 +325,10 @@ function report(period = today.slice(0, 7)) {
           .toISOString()
           .slice(0, 10);
   const m = replay(a, x.events, end > today ? today : end);
-  exportList = m.receipts.filter((e) => e.date.startsWith(period));
+  exportList = m.journal.filter((e) => e.date.startsWith(period));
   return `<section><h2>Statement · ${period}</h2><p>${esc(a.buyer)} / ${esc(a.seller)} · ${a.mode}</p>
  ${form("period", actions(select("Period", "range", ["Month", "Year"], period.length === 4 ? "Year" : "Month") + field("Month in period", "period", period.length === 4 ? period + "-01" : period, "month")), "Show report")}
- ${totals(exportList)}<p>As of ${end > today ? today : end} · ${money(m.due)} due plus ${money(m.feeDue)} fees ${rent ? "" : " · " + money(m.balance) + " principal outstanding"}</p>
+ ${totals(exportList)}<p>As of ${end > today ? today : end} · ${money(m.credit)} available credit · ${money(m.due)} due plus ${money(m.feeDue)} fees ${rent ? "" : " · " + money(m.balance) + " principal outstanding"}</p>
  ${history(exportList, false)}${actions(btn("Print / Save PDF", "print") + btn("Export CSV", "csv"))}<small>Cash receipts for recordkeeping only. Verify against evidence and consult a tax professional.</small></section>`;
 }
 function recovery() {
@@ -419,11 +428,16 @@ function submit(f) {
     const next = structuredClone(x);
     const old = next.events[editIndex];
     if (old) old.void = true;
-    const e = { ...v, id: crypto.randomUUID(), amount: cents(v.amount) };
+    const e = {
+      ...v,
+      distinct: v.distinct === "on",
+      id: crypto.randomUUID(),
+      amount: cents(v.amount),
+    };
     if (old) next.events.splice(editIndex + 1, 0, e);
     else next.events.push(e);
     const m = replay(a, next.events, now()),
-      r = m.receipts.find((i) => i.id === e.id);
+      r = m.journal.find((i) => i.id === e.id);
     review(
       next,
       (old ? "Correct " + old.id + " → " : "Record ") + e.id,
@@ -474,7 +488,10 @@ async function legacy(raw) {
     warning: "Missing receipts must be reconstructed from verified evidence.",
   };
   try {
-    check(!raw.errors?.length,"Legacy read errors. Inspect the recovery report before import.");
+    check(
+      !raw.errors?.length,
+      "Legacy read errors. Inspect the recovery report before import.",
+    );
     const { x: next, missing } = migrate(raw);
     rawReport.missing = missing;
     const detail = `<p>Missing documents (${missing.length}) ${esc(missing.join(", "))}. Read errors ${esc(raw.errors?.length ?? 0)}. Verify all receipts and late flags. Missing payments require evidence.</p>`;
@@ -513,9 +530,9 @@ async function click(k) {
       check(proposal.revision === x?.revision, "Stale preview");
       return save(proposal.next, proposal.reason);
     case "view": {
-      const receipt = model.receipts.find((r) => r.id === e.id);
+      const receipt = model.journal.find((r) => r.id === e.id);
       show(
-        `<h2>${e.void ? "Reversed" : receipt ? "Payment receipt" : "Fee assessment"}</h2><p>${esc(a.buyer)} / ${esc(a.seller)}</p><p>${e.date} · ${money(e.amount)} · ${esc(e.id)}</p><p>${esc(e.note)}</p>` +
+        `<h2>${e.void ? "Reversed" : receipt ? (receipt.cash > 0 ? "Payment receipt" : e.kind) : "Fee assessment"}</h2><p>${esc(a.buyer)} / ${esc(a.seller)}</p><p>${e.date} · ${money(e.amount)} · ${esc(e.id)}</p><p>${esc(e.note)}</p>` +
           (receipt ? history([receipt], false) : "") +
           actions(
             btn("Print / PDF", "print") +
@@ -542,11 +559,21 @@ async function click(k) {
       const rows =
         page === "Reports"
           ? [
-              ["Date", "Received", unit, "Interest", "Fee", "Credit", "Note"],
+              [
+                "Date",
+                "Type",
+                "Cash",
+                unit,
+                ...(rent?[]:["Interest"]),
+                "Fee",
+                "Credit change",
+                "Note",
+              ],
               ...exportList.map((r) => [
                 r.date,
-                ...[r.amount, r.principal, r.interest, r.fee, r.unapplied].map(
-                  (n) => (n / 100).toFixed(2),
+                r.kind,
+                ...[r.cash, r.principal, ...(rent?[]:[r.interest]), r.fee, r.unapplied].map(
+                  (n) => n/100,
                 ),
                 r.note,
               ]),

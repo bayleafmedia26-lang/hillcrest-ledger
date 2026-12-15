@@ -119,3 +119,59 @@ test("half cent rounds up", () =>
       .interest,
     1,
   ));
+const rental = {
+  ...a,
+  mode: "Rent",
+  price: 0,
+  down: 0,
+  principal: 0,
+  apr: 0,
+  installment: 10000,
+};
+const creditEvents = [
+  p(18000),
+  { ...p(5000, "Apply credit", "2024-02-29"), note: "invoice two" },
+  { ...p(2000, "Refund", "2024-03-01"), note: "return A" },
+];
+test("credit application does not inflate cash", () => {
+  const m = run(creditEvents, "2024-03-01", rental);
+  assert.deepEqual(
+    [m.total, m.credit, m.refunded, m.due],
+    [18000, 1000, 2000, 5000],
+  );
+  assert.deepEqual(
+    m.journal.map((r) => r.cash),
+    [18000, 0, -2000],
+  );
+  assert.equal(m.receipts.length, 1);
+});
+test("credit cannot be spent before accrual or after reversal", () => {
+  for (const events of [
+    [{ ...creditEvents[0], void: true }, ...creditEvents.slice(1)],
+    [creditEvents[0], { ...creditEvents[1], date: "2024-01-30" }],
+    [creditEvents[0], { ...creditEvents[1], date: "2024-02-01" }],
+    [...creditEvents, { ...creditEvents[2], amount: 1001 }],
+  ]) {
+    assert.throws(() => run(events, "2024-03-01", rental));
+  }
+});
+test("duplicate needs explicit acknowledgment and distinct evidence", () => {
+  const first = { ...p(1000), note: "bank A" };
+  const second = { ...first, distinct: true, note: "bank B" };
+  assert.equal(run([first, second]).total, 2000);
+  for (const e of [
+    { ...second, distinct: false },
+    { ...second, note: " BANK A " },
+    { ...second, note: "" },
+  ])
+    assert.throws(() => run([first, e]));
+  assert.throws(() =>
+    run([p(2500, "Fee"), { ...second, kind: "Fee", amount: 2500 }]),
+  );
+});
+test("repayment of excess after early payoff", () => {
+  const m = run([p(3131050), { ...p(50, "Refund"), note: "bank return" }]);
+  assert.equal(m.credit, 0);
+  assert.equal(m.balance, 0);
+  assert.equal(m.refunded, 50);
+});

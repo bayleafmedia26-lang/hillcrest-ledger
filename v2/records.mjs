@@ -65,6 +65,7 @@ export function validate(x) {
         e.id.length > 0 &&
         !ids.has(e.id) &&
         typeof e.note === "string" &&
+        (!("distinct" in e) || typeof e.distinct === "boolean") &&
         (!("void" in e) || typeof e.void === "boolean"),
       "Missing or duplicate ID",
     );
@@ -74,7 +75,7 @@ export function validate(x) {
       Number.isSafeInteger(e.amount) &&
         e.amount > 0 &&
         e.amount <= 1e10 &&
-        ["Payment", "Fee", "Extra"].includes(e.kind),
+        ["Payment", "Fee", "Extra", "Apply credit", "Refund"].includes(e.kind),
     );
   }
   const names = new Set();
@@ -184,7 +185,7 @@ export function csv(rows) {
     .map((row) =>
       row
         .map(
-          (v) =>
+          (v) => typeof v==="number" && Number.isFinite(v) ? '"'+v.toFixed(2)+'"' :
             '"' +
             String(v)
               .replace(/^([\s\u0000]*[=+@-]|[\t\r\n])/, "'$1")
