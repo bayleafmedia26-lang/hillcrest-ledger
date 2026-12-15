@@ -10,7 +10,7 @@ Executed in Linux with Node 24.22.3, Python 3.12, Playwright 1.62.0, Chromium 15
 
 | Check | Observed |
 |---|---|
-| Node regressions | 36 passed, 0 failed. Includes BigInt comparisons across five rates, month-end, missed and partial payments, extra principal, credit, maturity, fees, rental, malformed inputs, checksum, CSV and document cases. |
+| Node regressions | 42 passed, 0 failed. Includes BigInt comparisons across five rates, month-end, missed and partial payments, extra principal, credit, maturity, fees, rental, malformed inputs, checksum, CSV and document cases. |
 | Python Decimal | All 180 rows matched in principal, interest, payment and closing balance. Formula $372.052099248…, final $203.60. |
 | Chromium workflow | Passed demo isolation, three onboarding modes, offline reload and payment, annual report, correction, reversal, attachment backup/restore, legacy scan and import, preserved source, stale-tab rejection, fail-closed corruption and snapshot export. |
 | Storage faults | Two simultaneous writes yielded one winner. Aborted transaction preserved prior revision. Version 1 stores survived opening at version 2. Injected read-back error rejected a committed save. |
@@ -21,7 +21,14 @@ Additional isolated staging drill with tests/resilience.py
 
 - A sibling page remained outside the worker scope. A stale update prompted a change to reload HTTP assets at worker installation. A changed shell then activated through Manage, rolled back with a fresh cache suffix and retained the sample balance across both changes.
 - Dark-theme axe scans passed on the five sections and the payment dialog. No physical mobile or assistive technology session was performed.
-- Validation, IndexedDB commit and verified read of 10,000 synthetic events took 56 ms in one Chromium run without documents. This is one local sample, excluding UI rendering. The browser ignored the DevTools quota override in both profile types. The quota drill is explicitly skipped and receives no credit.
+- Validation, IndexedDB commit and verified read of 10,000 synthetic events took 56 ms in one Chromium run without documents. This is one local sample, excluding UI rendering. The browser ignored the DevTools quota override in both profile types. That override test remains skipped. A separate browser storage bucket enforced the quota in the follow-up drill.
+
+## Follow-up to the 86-point preview
+
+- fca370d and 63b17d9 add verified same-day receipts, explicit credit movements, encrypted portable backups and additional tests. Python Decimal matched 1,736 allocations and closing balances across 32 seeded irregular histories, including skipped periods, split receipts, fees and extra principal.
+- At 360 CSS pixels the duplicate guard blocked a matching receipt until acknowledgment. Two $100 receipts, $60 applied credit and a $20 refund yielded $180 net cash and $20 open credit. The February statement and CSV kept the refund negative. An encrypted restore in a fresh profile reproduced the attachment bytes. A fictional PNG with random padding near 4.9 MB took 1.31 seconds from file selection through commit and visible rendering on this machine. This measures storage and rendering of the document list, not decoding file contents.
+- A 1 MiB Chromium storage bucket rejected an oversized write. The previous revision and snapshot count survived. Closing a tab during an open transaction preserved the prior record. These tests do not simulate OS power loss. The 10,000-event validation and storage rerun took 80 ms. Production device performance remains unknown.
+- The five points gained cover quota recovery, irregular accounting verification, receipt matching, credit resolution and document performance. No extra security points were assigned for export encryption because the remaining deductions concern device and host exposure.
 
 ## Engineering score
 
@@ -29,13 +36,13 @@ This is a provisional evidence-based engineering judgment. The 95-point threshol
 
 | Area | Score | Deductions |
 |---|---:|---|
-| Integrity and recovery | 22/25 | −1 untested real host bridge, −1 no OS crash or actual quota exhaustion drill, −1 bounded whole-record snapshots increase disk and memory pressure. |
-| Financial accuracy | 22/25 | −2 unverified contract conventions and fee eligibility, −1 independent oracle covers original amortization more thoroughly than irregular event combinations. |
+| Integrity and recovery | 23/25 | −1 untested real host bridge, −1 bounded whole-record snapshots increase disk and memory pressure. |
+| Financial accuracy | 23/25 | −2 unverified contract conventions and fee eligibility. |
 | Interface and usability | 13/15 | −1 no screen-reader session, −1 no end-user pilot. |
-| Functional completeness | 13/15 | −1 same-date equal receipts need reconciliation outside the duplicate guard, −1 credits tracked without subsequent application or refund workflow. |
+| Functional completeness | 15/15 | Both previously identified workflow gaps passed browser verification. |
 | Security and privacy | 8/10 | −1 local plaintext and same-origin trust, −1 production headers and exposure review outstanding. |
-| Mobile, offline and performance | 8/10 | −1 physical mobile browsers untested, −1 large document and rendering performance unmeasured. |
-| **Total** | **86/100** | **Hold** |
+| Mobile, offline and performance | 9/10 | −1 physical mobile browsers untested. |
+| **Total** | **91/100** | **Hold** |
 
 ## Required before production consideration
 
