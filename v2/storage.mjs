@@ -120,8 +120,7 @@ async function encode(db, next) {
   const keys = session(db);
   const files = new Map(),
     body = structuredClone(next);
-  if (!hasFiles(db) || (!keys && !body.docs?.length && !body.raw))
-    return { record: next, files };
+  if (!hasFiles(db)) return { record: next, files };
   async function split(value) {
     const id = hex(
       await (keys
@@ -167,19 +166,20 @@ async function decode(db, record, files) {
   if (body.raw) body.raw = await join(body.raw);
   return body;
 }
-function read(db, history) {
+function read(db, history, key) {
+  const many = history && key === undefined;
   const store = history ? "snapshots" : "ledger";
   return new Promise((resolve, reject) => {
     const t = db.transaction(
       hasFiles(db) ? [store, "files"] : [store],
       "readonly",
     );
-    const r = history
+    const r = many
       ? t.objectStore(store).getAll()
-      : t.objectStore(store).get("current");
+      : t.objectStore(store).get(history ? key : "current");
     const files = new Map();
     r.onsuccess = () => {
-      for (const row of history ? r.result : [r.result]) {
+      for (const row of many ? r.result : [r.result]) {
         if (!Array.isArray(row?.refs) || !hasFiles(db)) continue;
         for (const id of row.refs)
           if (typeof id === "string" && !files.has(id)) {
@@ -192,7 +192,7 @@ function read(db, history) {
     t.onabort = () => reject(t.error || Error("Read aborted"));
     t.oncomplete = async () => {
       try {
-        if (!history) return resolve(await decode(db, r.result, files));
+        if (!many) return resolve(await decode(db, r.result, files));
         const out = [];
         for (const record of r.result.reverse()) {
           try {
@@ -211,6 +211,29 @@ function read(db, history) {
       }
     };
   });
+}
+// List revision metadata without loading every retained file.
+export function snapshotIndex(db) {
+  session(db);
+  return new Promise((resolve, reject) => {
+    const t = db.transaction("snapshots", "readonly");
+    const cursor = t.objectStore("snapshots").openCursor(null, "prev"),
+      list = [];
+    cursor.onsuccess = () => {
+      const c = cursor.result;
+      if (!c) return;
+      list.push({ key: c.key, revision: c.value?.revision });
+      c.continue();
+    };
+    t.oncomplete = () => resolve(list);
+    t.onabort = () => reject(t.error || Error("Snapshot index unavailable"));
+  });
+}
+export async function readSnapshot(db, entry) {
+  const row = await read(db, true, entry.key);
+  if (!row || row.revision !== entry.revision)
+    throw Error("Snapshot unavailable. Reload the snapshot list.");
+  return row;
 }
 export const snapshots = (db) => read(db, true);
 export const readLedger = (db) => read(db, false);
@@ -308,7 +331,28 @@ export async function inspectLegacy() {
     } catch (e) {
       errors.push({ key: "hl_doc_index", error: String(e) });
     }
+  const orphans = [];
+  async function discover(key) {
+    if (/^hl_doc_[0-9]+$/.test(key) && !found[key]) {
+      await inspect(key);
+      if (found[key]) orphans.push(key);
+    }
+  }
+  try {
+    for (let i = 0; i < localStorage.length; i++)
+      await discover(localStorage.key(i));
+  } catch (e) {
+    errors.push({ source: "localStorage", error: String(e) });
+  }
+  if (typeof window.storage?.list === "function")
+    try {
+      const result = await window.storage.list("hl_doc_", false);
+      for (const key of result?.keys ?? []) await discover(key);
+    } catch (e) {
+      errors.push({ source: "window.storage", error: String(e) });
+    }
   return {
+    orphans,
     found,
     errors,
     legacyApiAvailable: typeof window.storage?.get === "function",

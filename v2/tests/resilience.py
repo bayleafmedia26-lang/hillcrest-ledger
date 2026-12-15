@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         (app/"index.html").write_text(original.replace("Hillcrest Ledger",title))
         worker = app/"sw.js"
         worker.write_text(worker.read_text()+f"\n// test version {version}\n".replace("// test",f"self.testVersion={version}; // test"))
-        worker.write_text(worker.read_text().replace('prefix + "12"',f'prefix + "{version}"').replace('prefix + "5"',f'prefix + "{version}"'))
+        worker.write_text(worker.read_text().replace('prefix + "14"',f'prefix + "{version}"').replace('prefix + "5"',f'prefix + "{version}"'))
         p.evaluate("navigator.serviceWorker.ready.then(r=>r.update()).then(()=>true)")
         p.wait_for_function("async()=>!!(await navigator.serviceWorker.ready).waiting")
         assert p.title()!=title

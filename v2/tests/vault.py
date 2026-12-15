@@ -81,5 +81,32 @@ with sync_playwright() as pw:
       if(total!==2||list.length!==10||!list.every(s=>s.docs[0].data==='repeat'&&s.raw.source==="original"))throw Error('file rotation')
       return "15 revisions, 10 retained snapshots, 2 distinct objects, obsolete content retired"
     }"""))
+    print(p.evaluate("""async()=>{
+        const {saveLedger,readLedger,openLedger,readSnapshot,snapshotIndex,inspectLegacy}=await import('./storage.mjs')
+        const request=indexedDB.open("v2-old-format",2)
+        request.onupgradeneeded=()=>{
+          request.result.createObjectStore("ledger")
+          request.result.createObjectStore("snapshots",{autoIncrement:true})
+        }
+        const before=await new Promise(resolve=>request.onsuccess=()=>resolve(request.result))
+        const original={docs:[{name:'sample',data:'test data'}],revision:1}
+        await saveLedger(before,original,0)
+        before.close()
+        const db=await openLedger("v2-old-format")
+        if((await readLedger(db)).docs[0].data!=="test data")throw Error("inline record lost")
+        await saveLedger(db,original,1)
+        const index=await snapshotIndex(db)
+        const tx=db.transaction("files","readwrite")
+        tx.objectStore("files").clear()
+        await new Promise(resolve=>tx.oncomplete=resolve)
+        let blocked=false
+        try{await readLedger(db)}catch{blocked=true}
+        if(!blocked||(await readSnapshot(db,index[0])).docs[0].data!=="test data")throw Error("damaged file handling")
+        const fixtures={hl_settings:"{}",hl_payments:"[]",hl_doc_index:"[]",hl_doc_123:"fictional"}
+        window.storage={get:async(k,shared)=>{if(shared)throw Error("wrong scope");return {value:fixtures[k]}},list:async()=>({keys:Object.keys(fixtures)})}
+        const result=await inspectLegacy()
+        if(result.orphans[0]!=="hl_doc_123"||result.errors.length)throw Error("orphan scan")
+        return 'v2 migration, missing content detection, retained inline recovery, read-only mock bridge and orphan discovery passed'
+    }"""))
     assert not errors,errors
     browser.close()

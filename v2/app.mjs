@@ -27,7 +27,8 @@ import {
   readLedger,
   saveLedger,
   inspectLegacy,
-  snapshots,
+  snapshotIndex,
+  readSnapshot,
 } from "./storage.mjs";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -297,7 +298,7 @@ function home() {
  ${actions((rent ? "" : btn("Payoff estimate", "payoff")) + btn("Review installments", "Schedule") + btn("Recovery center", "Manage"))}
  <div class="grid">${card("Currently due", m.due, money(past) + " past due before fees") + card("Outstanding fees", m.feeDue, rent ? "Manual assessments" : money(m.interestDue) + " unpaid interest¹") + card("Next projected payment", next?.payment ?? 0, next ? next.date + " · Includes arrears, excludes fees" : "No future dates")}</div>
  ${totals(m.journal)}<p>Available credit ${money(m.credit)} · Refunded ${money(m.refunded)}</p>${chart()}<section><h2>Recent activity</h2>${history(m.journal.slice(-5).reverse())}</section>
- <p>${rent ? "" : "¹ Accrued interest is included in obligations up to the installment cap. "}IndexedDB · revision ${x.revision} · ${btn("Back up now", "backup")} Browser data can be lost. Keep copies elsewhere.</p><p>${esc(lastCheck())}</p><p id="quota"></p>`;
+ <p>${rent ? "" : "¹ Accrued interest is included in obligations up to the installment cap. "}IndexedDB · revision ${x.revision} · ${btn("Back up now", "protect")} Browser data can be lost. Keep copies elsewhere.</p><p>${esc(lastCheck())}</p><p id="quota"></p>`;
 }
 let editIndex, proposal, exportList;
 function entry(i) {
@@ -682,6 +683,10 @@ async function legacy(raw) {
       !raw.errors?.length,
       "Legacy read errors. Inspect the recovery report before import.",
     );
+    check(
+      !raw.orphans?.length,
+      "Unindexed document contents found. Preserve the report and reconcile the document index first.",
+    );
     const { x: next, missing } = migrate(raw);
     rawReport.missing = missing;
     const detail = `<p>Missing documents (${missing.length}) ${esc(missing.join(", "))}. Read errors ${esc(raw.errors?.length ?? 0)}. Verify all receipts and late flags. Missing payments require evidence.</p>`;
@@ -824,14 +829,13 @@ async function click(k) {
     case "raw":
       return download("private-recovery.json", JSON.stringify(rawReport));
     case "snapshots":
-      snapshotList = await snapshots(db);
+      snapshotList = await snapshotIndex(db);
       show(
         "<h2>Previous revisions</h2>" +
           (snapshotList
             .map((s, i) =>
               actions(
-                btn("Review revision " + esc(s.revision), "snapshot:" + i) +
-                  esc(s.audit.at(-1) ?? ""),
+                btn("Review revision " + esc(s.revision), "snapshot:" + i),
               ),
             )
             .join("") || "No snapshots yet."),
@@ -839,7 +843,7 @@ async function click(k) {
       return;
     case "snapshot":
       return restore(
-        snapshotList[index],
+        await readSnapshot(db, snapshotList[index]),
         "Restore revision " + esc(snapshotList[index].revision),
       );
     case "update":
@@ -970,7 +974,7 @@ async function loadCurrent() {
   x = await readLedger(db);
   if (x === null)
     check(
-      !(await snapshots(db)).length,
+      !(await snapshotIndex(db)).length,
       "Current record missing with snapshots present",
     );
   if (x !== null) {
@@ -1027,15 +1031,21 @@ async function unavailable(e) {
     "Ledger unavailable. Preserve browser data and check backups. " + String(e);
   if (!db || (vault && !vaultOpen)) return;
   try {
-    const list = await snapshots(db);
-    for (const previous of list) {
+    const list = await snapshotIndex(db);
+    for (const entry of list) {
       try {
+        const previous = await readSnapshot(db, entry);
         validate(previous);
         if (previous.seal && previous.seal !== (await seal(previous))) continue;
         const link = document.createElement("button");
         link.textContent = "Export recovery revision " + previous.revision;
         link.onclick = () =>
-          guard(async () => download("recovered.json", await pack(previous)));
+          guard(async () =>
+            download(
+              "recovered.json",
+              await pack(await readSnapshot(db, entry)),
+            ),
+          );
         main.append(link);
       } catch {
         message("One or more damaged snapshots cannot be exported.");
