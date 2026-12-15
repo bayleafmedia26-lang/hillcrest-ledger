@@ -77,7 +77,20 @@ with sync_playwright() as pw:
  const t=db.transaction('ledger','readwrite')
  t.objectStore('ledger').put({revision:9},'current');t.abort()
  if((await readLedger(db)).revision!==1)throw Error('abort')
- return 'race and abort passed'
+ const upgrade=indexedDB.open('old-preview',1)
+ upgrade.onupgradeneeded=()=>{upgrade.result.createObjectStore('ledger');upgrade.result.createObjectStore('snapshots',{autoIncrement:true})}
+ await new Promise((resolve,reject)=>{upgrade.onsuccess=resolve;upgrade.onerror=reject})
+ await saveLedger(upgrade.result,{v:7},0)
+ upgrade.result.close()
+ const upgraded=await openLedger('old-preview')
+ if((await readLedger(upgraded)).v!==7)throw Error('upgrade')
+ const wrapper={transaction:(stores,mode)=>{
+ if(mode==='readonly')throw Error('forced read-back failure')
+ return upgraded.transaction(stores,mode)
+ }}
+ const [failed]=await Promise.allSettled([saveLedger(wrapper,{v:8},1)])
+ if(failed.status!=='rejected'||(await readLedger(upgraded)).v!==8)throw Error('verification')
+ return 'race, abort, schema upgrade, read-back failure passed'
  }"""))
  q=b.new_page()
  q.goto(url);q.get_by_text("Start your ledger").wait_for()

@@ -474,9 +474,10 @@ async function legacy(raw) {
     warning: "Missing receipts must be reconstructed from verified evidence.",
   };
   try {
+    check(!raw.errors?.length,"Legacy read errors. Inspect the recovery report before import.");
     const { x: next, missing } = migrate(raw);
     rawReport.missing = missing;
-    const detail = `<p>Missing documents (${missing.length}) ${esc(missing.join(", "))}. Read errors ${raw.errors?.length ?? 0}. Verify all receipts and late flags. Missing payments require evidence.</p>`;
+    const detail = `<p>Missing documents (${missing.length}) ${esc(missing.join(", "))}. Read errors ${esc(raw.errors?.length ?? 0)}. Verify all receipts and late flags. Missing payments require evidence.</p>`;
     $("#recovery").innerHTML = detail + btn("Download recovery report", "raw");
     await restore(
       next,
@@ -595,7 +596,7 @@ async function click(k) {
           (snapshotList
             .map((s, i) =>
               actions(
-                btn("Review revision " + s.revision, "snapshot:" + i) +
+                btn("Review revision " + esc(s.revision), "snapshot:" + i) +
                   esc(s.audit.at(-1) ?? ""),
               ),
             )
@@ -605,7 +606,7 @@ async function click(k) {
     case "snapshot":
       return restore(
         snapshotList[index],
-        "Restore revision " + snapshotList[index].revision,
+        "Restore revision " + esc(snapshotList[index].revision),
       );
     case "update":
       check(update, "Offline worker unavailable");

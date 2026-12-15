@@ -1,5 +1,5 @@
 const prefix = "hillcrest-preview-" + self.registration.scope + "-",
-  name = prefix + "3";
+  name = prefix + "4";
 const assets = [
   "./",
   "index.html",
