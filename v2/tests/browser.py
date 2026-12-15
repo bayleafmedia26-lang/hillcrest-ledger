@@ -87,5 +87,46 @@ with sync_playwright() as pw:
  q.get_by_text("Saved and verified",exact=False).wait_for()
  assert q.evaluate("JSON.parse(localStorage.hl_payments).length")==1
  print("legacy scan and import")
+ # The ledger has changed in another tab after this tab loaded.
+ stale=c.new_page()
+ stale.goto(url);stale.get_by_text('Overview').wait_for()
+ click('＋ Record payment');fill('amount','1');click('Preview allocation');click('Confirm & save');saved()
+ for label in ('＋ Record payment','Preview allocation','Confirm & save'):
+  stale.get_by_role('button',name=label,exact=True).click()
+ stale.get_by_text('Concurrent update',exact=False).wait_for()
+ assert not stale.get_by_text('Saved and verified',exact=False).count()
+ print('stale tab rejected')
+ p.evaluate("""async()=>{
+ const {openLedger,readLedger}=await import('./storage.mjs')
+ const db=await openLedger(),x=await readLedger(db)
+ x.a.buyer='Changed'
+ await new Promise((resolve,reject)=>{
+ const t=db.transaction('ledger','readwrite')
+ t.objectStore('ledger').put(x,'current')
+ t.oncomplete=resolve;t.onabort=reject
+ })
+ }""")
+ p.reload();wait('Ledger unavailable')
+ assert not p.get_by_text('Start your ledger').count()
+ with p.expect_download() as recovered:p.get_by_text('Export recovery revision',exact=False).first.click()
+ assert json.loads(recovered.value.path().read_text())['ledger']['a']['buyer']!='Changed'
+ print('corruption detected and snapshot exported')
+ for mode in ('Rental','Private loan'):
+  r=b.new_page()
+  r.set_default_timeout(4000)
+  r.goto(url)
+  r.get_by_role('button',name=mode,exact=True).click()
+  for name,value in {'buyer':'Sample','seller':'Example','installment':'100','start':'2024-01-31'}.items():
+   r.locator('[name='+name+']').fill(value)
+  if mode=='Private loan':
+   r.locator('[name=price]').fill('1000')
+   r.locator('[name=apr]').fill('0')
+  r.check('input[type=checkbox]')
+  for label in ('Review terms','Confirm & save','Schedule'):
+   r.get_by_role('button',name=label,exact=True).click()
+  r.get_by_text('Original schedule').wait_for()
+  if mode=='Rental':assert 'Interest' not in r.locator('main').inner_text()
+  r.close()
+ print('rental and loan onboarding')
  assert not errors,errors
  b.close()
