@@ -1,0 +1,275 @@
+import {replay,check,cents,month,schedule,scheduledPayment} from './finance.mjs'
+import {blank,validate,pack,unpack,migrate,legacyTerms,documentCheck,csv} from './records.mjs'
+import {openLedger,readLedger,saveLedger,inspectLegacy,snapshots} from './storage.mjs'
+const $=s=>document.querySelector(s), main=$('main'),modal=$('dialog'),demo=location.search==='?demo'
+let db,x,page='Home',busy=false,today,model,a,rent,unit,update
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const money=n=>(n/100).toLocaleString('en-US',{style:'currency',currency:'USD'})
+const sum=(list,k)=>list.reduce((s,i)=>s+i[k],0)
+const btn=(s,k,primary=false)=>`<button type="button" data-do="${k}" class="${primary?'primary':''}">${s}</button>`
+const field=(title,key,v='',type='text',opts='required')=>`<label>${title}<input name="${key}" type="${type}" value="${esc(v)}" ${opts}></label>`
+const select=(label,key,list,value)=>`<label>${label}<select name="${key}">${list.map(i=>`<option ${i===value?'selected':''}>${i}</option>`).join('')}</select></label>`
+const table=(head,rows)=>`<div class="scroll"><table><thead><tr>${head.map(s=>'<th>'+s+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table>${rows.length?'':'<p>No entries in this period.</p>'}</div>`
+const card=(label,n,detail='')=>`<section><p>${label}</p><h2>${money(n)}</h2><small>${detail}</small></section>`
+const actions=s=>`<div class="actions">${s}</div>`
+const form=(key,s,label)=>`<form id="${key}">${s}<button class="primary">${label}</button></form>`
+const values=f=>Object.fromEntries(new FormData(f))
+const rules='Monthly interest on opening principal at each due date, through maturity only. Fees first, then accrued interest, then principal. Early excess reduces principal. Rent applies only to billed months. Credits stay unapplied. Fees are manual. Verify terms, dates and grace with the signed agreement.'
+const now=()=>{let d=new Date();return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
+function show(html){$('#error').textContent='';$('article').innerHTML=html;modal.showModal();modal.scrollTop=0}
+function message(s){$(modal.open?'#error':'#status').textContent=s}
+function download(name,data,type='application/json'){
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([data],{type}));link.download=name;link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+async function save(next,reason){
+ check(!busy,'Save in progress')
+ busy=true
+ try{
+ next.audit.push(new Date().toISOString()+' '+reason)
+ validate(next)
+ x=await saveLedger(db,next,x?.revision??0)
+ modal.close();render();message('Saved and verified on this device. Download an external backup after changes.')
+ }finally{busy=false}
+}
+function setup(mode,edit=false){
+ const t=edit?a:{...legacyTerms,start:today}
+ const sale=mode==='Sale',loan=mode==='Loan'
+ show(`<h2>${mode} · Agreement</h2><p>${sale?'Seller financing · Legacy defaults are unverified.':loan?'Private loan':'Fixed-term monthly rental'} All amounts in USD.</p>`+
+ form('agreement',`<input type="hidden" name="mode" value="${mode}"><div class="fields">
+ ${field(sale?'Buyer':loan?'Borrower':'Tenant','buyer',t.buyer??'')+field(sale?'Seller':loan?'Lender':'Landlord','seller',t.seller??'')}
+ ${sale?field('Sale price','price',t.price/100)+field('Down payment','down',t.down/100):loan?field('Loan amount','price',edit?t.principal/100:''):''}
+ ${sale||loan?field('APR (%)','apr',sale||edit?t.apr:''):''}
+ ${field('First due date','start',t.start,'date')+field('Months','months',sale||edit?t.months:12,'number')+field('Monthly '+(sale||loan?'installment':'rent'),'installment',sale||edit?t.installment/100:'')+field('Late fee','fee',sale||edit?t.fee/100:0)+field('Grace days','grace',sale||edit?t.grace:0,'number')}</div><p>${rules}</p><label><input type="checkbox" required> I accept these calculation assumptions.</label>`,'Review terms'))
+}
+function comparison(next){
+ const m=replay(next.a,next.events,today)
+ return `<p>${esc(next.a.buyer)} · ${esc(next.a.seller)} · ${next.a.mode} from ${next.a.start}</p><p>${next.a.months} months × ${money(next.a.installment)} · ${next.a.apr}% APR · ${money(next.a.fee)} fee · ${next.a.grace} grace days</p>
+ <p>${next.events.length} entries · ${next.docs.length} documents · ${money(m.total)} received · ${money(m.due+m.feeDue)} due · ${money(m.balance)} principal left</p>`
+}
+function history(list,controls=true){
+ return table(['Date','Received',unit,...rent?[]:['Interest'],'Fees','Credit',...(controls?['Receipt']:[])],list.map(e=>[e.date,money(e.amount),money(e.principal),...rent?[]:[money(e.interest)],money(e.fee),money(e.unapplied),...(controls?[btn('View','view:'+x.events.findIndex(i=>i.id===e.id))]:[])]))
+}
+function totals(list){
+ return '<div class="grid">'+card('Total received',sum(list,'amount'),'Excludes down payment')+card(unit+' received',sum(list,'principal'))+(rent?'':card('Interest received',sum(list,'interest')))+card('Fees received',sum(list,'fee'),'Unapplied '+money(sum(list,'unapplied')))+'</div>'
+}
+function home(){
+ const m=model,next=m.forecast[0],past=sum(m.rows.filter(i=>i.date<today),'open')
+ const percent=rent?100*m.rows.filter(i=>!i.open).length/a.months:100*(1-m.balance/a.principal)
+ const points=[a.principal,...m.receipts.map(i=>i.balance),...m.forecast.map(i=>i.balance)]
+ const curve=points.map((v,i)=>[i*500/(points.length-1||1),178-150*v/(a.principal||1)].join(',')).join(' ')
+ return `<section class="hero">${rent?'':`<svg role="img" aria-label="Principal by receipt then projected installment" viewBox="0 0 500 200" preserveAspectRatio="none"><defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#bce4a7" stop-opacity=".45"/><stop offset="1" stop-color="#bce4a7" stop-opacity=".01"/></linearGradient></defs><polygon points="0,200 ${curve} 500,200" fill="url(#wash)"/><polyline points="${curve}" fill="none" stroke="#c6efac" stroke-width="3"/></svg>`}
+ <div><small>${rent?'Rent outstanding':'Remaining principal'}</small><div class="number">${money(rent?m.due:m.balance)}</div>
+ <progress aria-label="Progress" value="${percent}" max="100"></progress><p>${percent.toFixed(2)}% ${rent?'of months settled':'principal repaid · Curve includes projections'}</p></div></section>
+ <div class="grid">${card('Currently due',m.due,money(past)+' past due before fees')+card('Outstanding fees',m.feeDue,rent?'Manual assessments':money(m.interestDue)+' unpaid interest¹')+card('Next projected payment',next?.payment??0,next?next.date+' · Includes arrears, excludes fees':'No future dates')}</div>
+ ${totals(m.receipts)}<section><h2>Recent payments</h2>${history(m.receipts.slice(-5).reverse())}</section>
+ <p>${rent?'':'¹ Accrued interest is included in obligations up to the installment cap. '}IndexedDB · revision ${x.revision} · ${btn('Back up now','backup')} Browser data can be lost. Keep copies elsewhere.</p>`
+}
+let editIndex,proposal,exportList
+function entry(i){
+ editIndex=i
+ const e=x.events[i]??{}
+ show('<h2>'+(e.id?'Correct entry':'Record payment')+'</h2>'+form('entry',`<div class="fields">${select('Entry type','kind',rent?['Payment','Fee']:['Payment','Extra','Fee'],e.kind)+field('Date','date',e.date??today,'date','required max="'+today+'"')+field('Amount ($)','amount',(e.amount??a.installment)/100)+field('Note or evidence reference','note',e.note??'','text','maxlength="500"')}</div><p>Fee assesses ${money(a.fee)} manually after verified grace (${a.grace} days). Enter that exact amount. Payment collects open fees. Extra is principal only.</p>`,'Preview allocation'))
+}
+function review(next,reason,details=''){
+ validate(next)
+ proposal={next,reason,revision:x?.revision}
+ show('<h2>Review changes</h2>'+details+comparison(next)+'<p>Effective today. Backdated changes recalculate later receipts. Confirm only after reconciliation.</p>'+btn('Confirm & save','confirm',true))
+}
+function payments(){
+ return `<section><div class="fields">${field('Search date, amount or note','query','','search','')+select('Filter','filter',['All','Payment','Extra','Fee','Reversed'])}</div><div id="results"></div>${actions(btn('Export CSV','csv'))}</section>`
+}
+function filter(){
+ const q=$('[name=query]').value.toLowerCase(),type=$('[name=filter]').value
+ const list=x.events.filter(e=>(type==='Reversed'?e.void:!e.void&&(type==='All'||type===e.kind))&&[e.date,e.amount/100,e.note].join(' ').toLowerCase().includes(q)).sort((l,r)=>r.date.localeCompare(l.date))
+ exportList=list
+ $('#results').innerHTML=table(['Date','Type','Amount','Note','Details'],list.map(e=>[e.date,e.kind+(e.void?' · void':''),money(e.amount),esc(e.note),btn('View','view:'+x.events.indexOf(e))]))
+}
+function scheduleView(extra=0){
+ const m=replay(a,x.events,today,extra)
+ const future=list=>table(['Due','Payment',unit,...rent?[]:['Interest','Balance']],list.map(r=>[r.date,money(r.payment),money(r.principal),...rent?[]:[money(r.interest),money(r.balance)]]))
+ return `<section><h2>Installments to date</h2>${table(['Due','Scheduled¹','Open','Status'],m.rows.map(r=>[r.date,money(r.payment),money(r.open),!r.open?'Settled':r.open<r.payment?'Partial':r.date<today?'Past due':'Due']))}
+ <p>¹ Adjusted for actual balance. Grace applies only to fee review.</p><details><summary>Actual receipts</summary>${history(m.receipts)}</details></section>
+ <section><h2>Revised projection</h2><p>${m.forecast.length} payments remaining · ${m.forecast.at(-1)?.date??'No future dates'} · Arrears caught up on next due date. Excludes fees and credits.</p>
+ ${rent?'':form('scenario',field('Additional principal each month ($)','extra',extra/100),'Recalculate')}
+ ${future(m.forecast)}</section><section><h2>Original schedule</h2>${rent?future(replay(a,[], '1900-01-01').forecast):'<p>Formula '+money(scheduledPayment(a.principal,a.apr,a.months))+' · Contract '+money(a.installment)+'</p>'+future(schedule(a).map((r,i)=>({...r,date:month(a.start,i)})))}</section>`
+}
+function report(period=today.slice(0,7)){
+ const end=period.length===4?period+'-12-31':new Date(Date.UTC(+period.slice(0,4),+period.slice(5),0)).toISOString().slice(0,10)
+ const m=replay(a,x.events,end>today?today:end)
+ exportList=m.receipts.filter(e=>e.date.startsWith(period))
+ return `<section><h2>Statement · ${period}</h2><p>${esc(a.buyer)} / ${esc(a.seller)} · ${a.mode}</p>
+ ${form('period',actions(select('Period','range',['Month','Year'],period.length===4?'Year':'Month')+field('Month in period','period',period.length===4?period+'-01':period,'month')),'Show report')}
+ ${totals(exportList)}<p>As of ${end>today?today:end} · ${money(m.due)} due plus ${money(m.feeDue)} fees ${rent?'':' · '+money(m.balance)+' principal outstanding'}</p>
+ ${history(exportList,false)}${actions(btn('Print / Save PDF','print')+btn('Export CSV','csv'))}<small>Cash receipts for recordkeeping only. Verify against evidence and consult a tax professional.</small></section>`
+}
+function recovery(){
+ return `<section><h2>Backup & recovery</h2><p>Keep encrypted external copies. Exports contain private data and files in plain text. Use this preview with fictional data only.</p>
+ ${actions((x?btn('Download backup','backup',true):'')+btn('Scan legacy storage','scan')+btn('Snapshots','snapshots'))}
+ ${field('Preview backup or original JSON export','restore','','file','accept=".json"')}
+ <div id="recovery"></div></section>`
+}
+function manage(){
+ return `<section><h2>Agreement</h2>${comparison(x)}<p>${rules}</p>${btn('Edit agreement','settings')}
+ <details><summary>Audit history</summary>${x.audit.slice().reverse().map(i=>'<p>'+esc(i)+'</p>').join('')}</details></section>
+ <section><h2>Documents</h2><p>Download only. Open trusted files in a safe viewer. Maximum 5 MB each.</p>
+ ${field('Add PDF, JPEG or PNG','file','','file','accept=".pdf,.jpg,.jpeg,.png"')}
+ ${x.docs.map((d,i)=>actions(btn('Download '+esc(d.name),'doc:'+i))).join('')}</section>${recovery()}
+ <section><h2>Device storage</h2><p id="quota">Checking…</p>${actions(btn('Request persistence','persist')+btn('Check for updates','update'))}
+ <p>Hillcrest Ledger 2.0 · Bayleaf Automations · Local preview · ${demo?'<a href="./">Leave demo</a>':'<a href="?demo">Open fictional demo</a>'}</p></section>`
+}
+async function health(){
+ const el=$('#quota')
+ if(!el)return
+ try{
+ const stats=await navigator.storage.estimate()
+ el.textContent=`Origin usage ${(stats.usage/1e6).toFixed(1)} MB of ${Math.floor(stats.quota/1e6)} MB · ${await navigator.storage.persisted()?'Persistent':'Best effort'} · Keep external backups`
+ }catch{el.textContent='Storage estimates unavailable'}
+}
+function render(){
+ today=now()
+ $('#status').textContent=''
+ const tabs=['Home','Payments','Schedule','Reports','Manage']
+ $('nav').innerHTML=x?tabs.map(t=>btn(t,t).replace('<button','<button '+(page===t?'aria-current="page"':''))).join(''):''
+ if(!x){
+ main.innerHTML=`<div class="bar"><h1>Start your ledger</h1><a href="?demo">Explore fictional demo</a></div><section><h2>What are you tracking?</h2><p>No ledger found in this browser namespace. If you expected records, check your device, origin, profile and backups before creating anything.</p>
+ ${actions(btn('Seller financing','new:Sale',true)+btn('Private loan','new:Loan')+btn('Rental','new:Rent'))}</section>${recovery()}`
+ return
+ }
+ a=x.a;rent=a.mode==='Rent';unit=rent?'Rent':'Principal'
+ model=replay(a,x.events,today)
+ main.innerHTML=`<div class="bar"><div><div class="kicker">${demo?'Fictional demo':'Preview'} / ${a.mode} · ${today}</div><h1>${page==='Home'?'Overview':page}</h1><small>${esc(a.buyer)} · ${esc(a.seller)}</small></div>${btn('＋ Record payment','add',true)}</div>`+
+ ({Home:home,Payments:payments,Schedule:scheduleView,Reports:report,Manage:manage})[page]()
+ if(page==='Payments')filter()
+ health()
+}
+function submit(f){
+ const v=values(f)
+ if(f.id==='agreement'){
+ const price=cents(v.price??0),down=cents(v.down??0)
+ const t={mode:v.mode,price,down,principal:price-down,buyer:v.buyer,seller:v.seller,months:+v.months,apr:+v.apr||0,start:v.start,grace:+v.grace,fee:cents(v.fee),installment:cents(v.installment)}
+ const next=x?structuredClone(x):blank(t)
+ next.a=t
+ review(next,'Agreement '+JSON.stringify(t),x?'<p>Recalculates the entire history.</p>':'')
+ }
+ if(f.id==='entry'){
+ const next=structuredClone(x)
+ const old=next.events[editIndex]
+ if(old)old.void=true
+ const e={...v,id:crypto.randomUUID(),amount:cents(v.amount)}
+ next.events.push(e)
+ const m=replay(a,next.events,now()),r=m.receipts.find(i=>i.id===e.id)
+ review(next,(old?'Correct '+old.id+' → ':'Record ')+e.id,`<p>${e.date} · ${e.kind} ${money(e.amount)} · ${esc(e.note)}</p>`+(r?history([r],false):'<p>Fee increases outstanding charges. No cash received.</p>'))
+ }
+ if(f.id==='scenario')f.closest('section').parentElement.innerHTML=$('.bar').outerHTML+scheduleView(cents(v.extra))
+ if(f.id==='period')f.closest('section').outerHTML=report(v.range==='Year'?v.period.slice(0,4):v.period)
+}
+let snapshotList,rawReport
+function restore(next,description,info=''){
+ validate(next)
+ check(!x||JSON.stringify([x.a,x.events,x.docs])!==JSON.stringify([next.a,next.events,next.docs]),'Identical records already present')
+ if(x){
+ check(!description.startsWith('Legacy'),'Legacy import requires an unused ledger. Compare against existing records first.')
+ info+='<h3>Current ledger</h3>'+comparison(x)+'<p>Replaces all active records. An automatic snapshot retains the previous revision.</p>'
+ }
+ review(structuredClone(next),description,info+'<h3>Incoming ledger</h3>')
+}
+function legacy(raw){
+ rawReport={raw,warning:'Missing receipts must be reconstructed from verified evidence.'}
+ try{
+ const {x:next,missing}=migrate(raw)
+ rawReport.missing=missing
+ const detail=`<p>Missing documents (${missing.length}) ${esc(missing.join(', '))}. Read errors ${raw.errors?.length??0}. Verify all receipts and late flags. Missing payments require evidence.</p>`
+ $('#recovery').innerHTML=detail+btn('Download recovery report','raw')
+ restore(next,'Legacy import',detail+history(replay(next.a,next.events,today).receipts,false))
+ }catch(e){
+ rawReport.error=String(e)
+ $('#recovery').innerHTML='<p>Import blocked. Missing or inconsistent records. Preserve the report for reconciliation.</p>'+btn('Download recovery report','raw')
+ throw e
+ }
+}
+async function click(k){
+ const [key,index]=k.split(':')
+ if(['Home','Payments','Schedule','Reports','Manage'].includes(key)){page=key;render();return}
+ const e=x?.events[index]
+ switch(key){
+ case 'new':return setup(index)
+ case 'settings':return setup(a.mode,true)
+ case 'add':return entry()
+ case 'edit':return entry(+index)
+ case 'confirm':check(proposal.revision===x?.revision,'Stale preview');return save(proposal.next,proposal.reason)
+ case 'view':{
+ const receipt=model.receipts.find(r=>r.id===e.id)
+ show(`<h2>${e.void?'Reversed':receipt?'Payment receipt':'Fee assessment'}</h2><p>${esc(a.buyer)} / ${esc(a.seller)}</p><p>${e.date} · ${money(e.amount)} · ${esc(e.id)}</p><p>${esc(e.note)}</p>`+(receipt?history([receipt],false):'')+actions(btn('Print / PDF','print')+(e.void?'':btn('Correct','edit:'+index)+btn('Reverse','void:'+index))))
+ return}
+ case 'void':{
+ const n=structuredClone(x);n.events[index].void=true
+ return review(n,'Reverse '+e.id,'Reverse '+money(e.amount)+' on '+e.date+'?')}
+ case 'print':return window.print()
+ case 'csv':{
+ const rows=page==='Reports'?[['Date','Received',unit,'Interest','Fee','Credit','Note'],...exportList.map(r=>[r.date,...[r.amount,r.principal,r.interest,r.fee,r.unapplied].map(n=>(n/100).toFixed(2)),r.note])]:[['Date','Kind','Amount','Reversed','Note','ID'],...exportList.map(r=>[r.date,r.kind,(r.amount/100).toFixed(2),!!r.void,r.note,r.id])]
+ return download('ledger.csv',csv(rows),'text/csv')}
+ case 'backup':return download('hillcrest-'+today+'-r'+x.revision+'.json',await pack(x))
+ case 'persist':check(await navigator.storage?.persist?.(),'Persistence unavailable or declined');return health()
+ case 'doc':{
+ const d=x.docs[index],mime=documentCheck(d)
+ return download('document-'+index+'.'+mime.split('/')[1],Uint8Array.from(atob(d.data.split(',')[1]),c=>c.charCodeAt(0)),mime)}
+ case 'scan':check(!demo,'Leave demo before scanning');return legacy(await inspectLegacy())
+ case 'raw':return download('private-recovery.json',JSON.stringify(rawReport))
+ case 'snapshots':
+ snapshotList=await snapshots(db)
+ show('<h2>Previous revisions</h2>'+ (snapshotList.map((s,i)=>actions(btn('Review revision '+s.revision,'snapshot:'+i)+esc(s.audit.at(-1)??''))).join('')||'No snapshots yet.'));return
+ case 'snapshot':return restore(snapshotList[index],'Restore revision '+snapshotList[index].revision)
+ case 'update':check(update,'Offline worker unavailable');await update.update()
+ if(update.waiting){navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});update.waiting.postMessage('activate')}
+ else message('No waiting version. Check again after installation finishes.')
+ }
+}
+async function change(input){
+ if(input.name==='filter')return filter()
+ const file=input.files?.[0]
+ if(!file)return
+ input.value=''
+ const previous=x
+ if(input.name==='restore'){
+ const s=await file.text(),b=JSON.parse(s)
+ check(x===previous,'Ledger changed')
+ if(b.app==='hillcrest-ledger')return legacy(b)
+ const restored=await unpack(s)
+ check(x===previous,'Ledger changed')
+ return restore(restored,'Restore JSON backup')
+ }
+ check(file.size<=5000000,'Maximum 5 MB')
+ const reader=new FileReader()
+ const data=await new Promise((resolve,reject)=>{reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file)})
+ check(x===previous,'Ledger changed')
+ const n=structuredClone(x)
+ n.docs.push({name:file.name,data})
+ await save(n,'Attach '+file.name)
+}
+async function guard(fn){try{await fn()}catch(e){message(String(e)+' · Check data and reload before retrying a failed write.')}}
+$('#close').onclick=()=>modal.close()
+function theme(dark){document.documentElement.classList.toggle('dark',dark);$('#theme').textContent=dark?'Light mode':'Dark mode'}
+$('#theme').onclick=()=>guard(()=>{theme(!document.documentElement.classList.contains('dark'));localStorage.setItem('hl2-theme',document.documentElement.className)})
+guard(()=>theme(localStorage.getItem('hl2-theme')==='dark'))
+document.onclick=e=>{const k=e.target.dataset.do;if(k)guard(()=>click(k))}
+document.onsubmit=e=>{e.preventDefault();guard(()=>submit(e.target))}
+document.oninput=e=>{if(e.target.name==='query')filter()}
+document.onchange=e=>guard(()=>change(e.target))
+async function boot(){
+ today=now()
+ db=await openLedger(demo?'hillcrest-v2-demo':'hillcrest-v2-preview')
+ x=await readLedger(db)
+ if(x){validate(x);check(Number.isSafeInteger(x.revision)&&x.revision>0)}
+ if(!x&&demo){
+ const start=month(today.slice(0,8)+'01',-17)
+ const n=blank({...legacyTerms,buyer:'Sample buyer',seller:'Sample seller',start})
+ for(let i=0;i<18;i++)n.events.push({date:month(start,i),kind:'Payment',amount:37239,id:String(i+1),note:'Fictional receipt'})
+ await save(n,'Fictional demo')
+ }
+ render()
+}
+boot().catch(e=>{main.textContent='Ledger unavailable. Preserve browser data and check backups. '+String(e)})
+if('serviceWorker'in navigator)guard(async()=>{update=await navigator.serviceWorker.register('./sw.js',{scope:'./'})})
+
