@@ -175,3 +175,20 @@ test("repayment of excess after early payoff", () => {
   assert.equal(m.balance, 0);
   assert.equal(m.refunded, 50);
 });
+import { payoff } from "../finance.mjs";
+test("payoff does not double-count arrears, deduct open credits or add future charges", () => {
+  const events = [p(10000), p(2500, "Fee")];
+  assert.equal(payoff(a, events, "2024-01-30").gross, 3100000);
+  assert.equal(payoff(a, events, "2024-02-28").gross, 3123500);
+  assert.equal(payoff(a, events, "2024-02-29").gross, 3154500);
+  const closed = payoff(a, [p(3131100)], a.start);
+  assert.equal(closed.gross, 0);
+  assert.equal(closed.credit, 100);
+  assert.throws(() => payoff(rental, [], a.start));
+});
+test("allocation explanation records opening charges and remaining credit", () => {
+  const m = run([p(10000), p(27239)]);
+  assert.equal(m.journal[1].before.interestDue, 21000);
+  assert.equal(m.journal[1].before.balance - m.journal[1].balance, 6239);
+  assert.equal(m.journal[1].before.due, 27239);
+});

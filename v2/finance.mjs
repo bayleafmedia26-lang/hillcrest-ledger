@@ -183,6 +183,7 @@ export function replay(a, events, asOf, extra = 0) {
       );
     group.refs.add(ref);
     seen.set(key, group);
+    const before = { balance, interestDue, feeDue, due, credit };
     const applying = kind === "Apply credit";
     if (applying || kind === "Refund") {
       check(ref, "Enter a reference for this credit movement");
@@ -192,6 +193,8 @@ export function replay(a, events, asOf, extra = 0) {
         refunded += amount;
         journal.push({
           ...e,
+          before,
+          creditAfter: credit,
           cash: -amount,
           principal: 0,
           interest: 0,
@@ -240,6 +243,8 @@ export function replay(a, events, asOf, extra = 0) {
     const row = {
       ...e,
       ...p,
+      before,
+      creditAfter: credit,
       cash: applying ? 0 : amount,
       unapplied: applying ? -amount : p.unapplied,
       balance: rent ? due : balance,
@@ -264,7 +269,7 @@ export function replay(a, events, asOf, extra = 0) {
           Math.max(0, balance + interestDue - due),
         );
     due += payment;
-    rows.push({ date, interest, payment, open: payment });
+    rows.push({ date, opening: balance, interest, payment, open: payment });
   }
   let i = 0;
   for (; i < a.months; i++) {
@@ -318,4 +323,18 @@ export function replay(a, events, asOf, extra = 0) {
     });
   }
   return result;
+}
+
+// Existing arrears are already included in principal and accrued interest.
+export function payoff(a, events, date) {
+  check(a.mode !== "Rent", "Rent does not have a loan payoff");
+  const { balance, interestDue, feeDue, credit } = replay(a, events, date);
+  return {
+    date,
+    balance,
+    interestDue,
+    feeDue,
+    credit,
+    gross: balance + interestDue + feeDue,
+  };
 }

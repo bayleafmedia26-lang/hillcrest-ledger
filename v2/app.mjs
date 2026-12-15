@@ -1,4 +1,5 @@
 import {
+  payoff,
   replay,
   check,
   cents,
@@ -203,7 +204,7 @@ function chart() {
     ),
   );
   const peak = Math.max(1, ...data);
-  return `<section><h2>Monthly receipts</h2><p>Trailing year · cash received including fees and credits</p><div class="bars">${months.map((key, i) => `<div><svg viewBox="0 0 36 100" preserveAspectRatio="none" role="img" aria-label="${key} ${money(data[i])}"><title>${key} · ${money(data[i])}</title><rect y="${98 - (96 * data[i]) / peak}" width="36" height="${2 + (96 * data[i]) / peak}" rx="4" fill="currentColor"/></svg>${new Date(key + "-01").toLocaleString("en-US", { month: "short", timeZone: "UTC" })}</div>`).join("")}</div><details><summary>Monthly values</summary>${table(
+  return `<section><h2>Monthly receipts</h2><p>Gross cash received · Select a month to open its statement</p><div class="bars">${months.map((key, i) => `<button data-do="month:${key}" aria-label="${new Date(key + "-01").toLocaleString("en-US", { month: "short", timeZone: "UTC" })} statement ${key} · ${money(data[i])}"><svg viewBox="0 0 36 100" preserveAspectRatio="none" aria-hidden="true"><rect y="${98 - (96 * data[i]) / peak}" width="36" height="${2 + (96 * data[i]) / peak}" rx="4" fill="currentColor"/></svg>${new Date(key + "-01").toLocaleString("en-US", { month: "short", timeZone: "UTC" })}</button>`).join("")}</div><details><summary>Monthly values</summary>${table(
     ["Month", "Received"],
     months.map((k, i) => [k, money(data[i])]),
   )}</details></section>`;
@@ -213,6 +214,60 @@ function graceEnd(date) {
   d.setUTCDate(d.getUTCDate() + a.grace);
   return d.toISOString().slice(0, 10);
 }
+function payoffView(date = now()) {
+  const q = payoff(a, x.events, date);
+  show(`<div class="kicker">Hillcrest Ledger · Estimate</div><h2>Payoff estimate</h2>
+ <p>${esc(a.buyer)} · ${esc(a.seller)}</p>
+ ${form("payoff", field("As of", "date", date, "date"), "Calculate estimate")}
+ <div class="quote"><p>Estimated total on ${date}</p><h2>${money(q.gross)}</h2>
+ ${table(
+   ["Component", "Amount"],
+   [
+     ["Outstanding principal", money(q.balance)],
+     ["Accrued unpaid interest", money(q.interestDue)],
+     ["Assessed fees", money(q.feeDue)],
+   ],
+ )}</div>
+ <p>Open credit ${money(q.credit)}. Reconcile it separately before collecting funds. Past installments are already included.</p>
+ <p>Monthly accrual at ${a.apr}% APR through maturity only. Includes entries through the selected date. Future estimates assume no further receipts or fees. No daily interest or prepayment charge is modeled. Verify the signed terms before quoting a final amount.</p>
+ ${btn("Print / PDF", "print")}`);
+}
+function explanation(r) {
+  const opening = r.before;
+  if (r.cash < 0)
+    return `<p>Credit before refund ${money(opening.credit)}. Returned ${money(-r.cash)}. Credit left ${money(r.creditAfter)}.</p>`;
+  const heading =
+    r.kind === "Extra"
+      ? "Principal only"
+      : r.cash === 0
+        ? "Applied from credit"
+        : "Payment allocation";
+  return `<h3>${heading}</h3>
+ ${table(
+   ["Component", "Before", "Applied", "Remaining"],
+   [
+     ["Fees", money(opening.feeDue), money(r.fee), money(r.feeDue)],
+     ...(rent
+       ? []
+       : [
+           [
+             "Interest",
+             money(opening.interestDue),
+             money(r.interest),
+             money(r.interestDue),
+           ],
+         ]),
+     [
+       unit,
+       money(rent ? opening.due : opening.balance),
+       money(r.principal),
+       money(r.balance),
+     ],
+   ],
+ )}
+ <p>${r.kind === "Extra" ? "Extra funds reduce principal without advancing the next due date." : "Open fees are covered first, followed by " + (rent ? "billed rent." : "accrued interest and principal.")} ${money(opening.credit)} opening credit · ${money(r.creditAfter)} remaining credit.</p>`;
+}
+
 function home() {
   const m = model,
     next = m.forecast[0],
@@ -239,6 +294,7 @@ function home() {
   return `<section class="hero">${rent ? "" : `<svg role="img" aria-label="Principal by receipt then projected installment" viewBox="0 0 500 200" preserveAspectRatio="none"><defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#bce4a7" stop-opacity=".45"/><stop offset="1" stop-color="#bce4a7" stop-opacity=".01"/></linearGradient></defs><polygon points="0,200 ${curve} 500,200" fill="url(#wash)"/><polyline points="${curve}" fill="none" stroke="#c6efac" stroke-width="3"/></svg>`}
  <div><small>${rent ? "Rent outstanding" : "Remaining principal"}</small><div class="number">${money(rent ? m.due : m.balance)}</div>
  <progress aria-label="Progress" value="${percent}" max="100"></progress><p>${percent.toFixed(2)}% ${rent ? "of months settled" : "principal repaid · Curve includes projections"}</p></div></section>
+ ${actions((rent ? "" : btn("Payoff estimate", "payoff")) + btn("Review installments", "Schedule") + btn("Recovery center", "Manage"))}
  <div class="grid">${card("Currently due", m.due, money(past) + " past due before fees") + card("Outstanding fees", m.feeDue, rent ? "Manual assessments" : money(m.interestDue) + " unpaid interest¹") + card("Next projected payment", next?.payment ?? 0, next ? next.date + " · Includes arrears, excludes fees" : "No future dates")}</div>
  ${totals(m.journal)}<p>Available credit ${money(m.credit)} · Refunded ${money(m.refunded)}</p>${chart()}<section><h2>Recent activity</h2>${history(m.journal.slice(-5).reverse())}</section>
  <p>${rent ? "" : "¹ Accrued interest is included in obligations up to the installment cap. "}IndexedDB · revision ${x.revision} · ${btn("Back up now", "backup")} Browser data can be lost. Keep copies elsewhere.</p><p>${esc(lastCheck())}</p><p id="quota"></p>`;
@@ -310,19 +366,28 @@ function scheduleView(extra = 0) {
       ]),
     );
   return `<section><h2>Installments to date</h2>${table(
-    ["Due", "Scheduled¹", "Open", "Grace through", "Status"],
+    [
+      "Due",
+      ...(rent ? [] : ["Opening principal", "Interest charged"]),
+      "Scheduled¹",
+      "Open",
+      "Grace through",
+      "Status",
+    ],
     m.rows.map((r) => [
       r.date,
+      ...(rent ? [] : [money(r.opening), money(r.interest)]),
       money(r.payment),
       money(r.open),
       graceEnd(r.date),
       !r.open
-        ? "Settled"
-        : r.open < r.payment
-          ? "Partial"
-          : r.date < today
-            ? "Past due"
-            : "Due",
+        ? '<span class="badge">Settled</span>'
+        : '<span class="badge ' +
+          (r.date < today ? "late" : "") +
+          '">' +
+          (r.open < r.payment ? "Partial · " : "") +
+          (r.date < today ? "Past due" : "Due") +
+          "</span>",
     ]),
   )}
  <p>¹ Adjusted for actual balance. Grace applies only to fee review.</p><details><summary>Actual activity</summary>${history(m.journal)}</details></section>
@@ -343,7 +408,7 @@ function report(period = today.slice(0, 7)) {
           .slice(0, 10);
   const m = replay(a, x.events, end > today ? today : end);
   exportList = m.journal.filter((e) => e.date.startsWith(period));
-  return `<section><h2>Statement · ${period}</h2><p>${esc(a.buyer)} / ${esc(a.seller)} · ${a.mode}</p>
+  return `<section><div class="kicker">Hillcrest Ledger · Cash activity</div><h2>Statement · ${period}</h2><p>${esc(a.buyer)} / ${esc(a.seller)} · ${a.mode}</p>
  ${form("period", actions(select("Period", "range", ["Month", "Year"], period.length === 4 ? "Year" : "Month") + field("Month in period", "period", period.length === 4 ? period + "-01" : period, "month")), "Show report")}
  ${totals(exportList)}<p>As of ${end > today ? today : end} · ${money(m.credit)} available credit · ${money(m.due)} due plus ${money(m.feeDue)} fees ${rent ? "" : " · " + money(m.balance) + " principal outstanding"}</p>
  ${history(exportList, false)}${actions(btn("Print / Save PDF", "print") + btn("Export CSV", "csv"))}<small>Cash receipts for recordkeeping only. Verify against evidence and consult a tax professional.</small></section>`;
@@ -489,6 +554,7 @@ function passwordDialog(create) {
 }
 async function submit(f) {
   const v = values(f);
+  if (f.id === "payoff") return payoffView(v.date);
   if (["createVault", "openVault"].includes(f.id)) {
     const create = f.id === "createVault";
     if (create) check(v.password === v.confirm, "Passphrases do not match");
@@ -567,7 +633,7 @@ async function submit(f) {
       (old ? "Correct " + old.id + " → " : "Record ") + e.id,
       `<p>${e.date} · ${e.kind} ${money(e.amount)} · ${esc(e.note)}</p>` +
         (r
-          ? history([r], false)
+          ? history([r], false) + explanation(r)
           : "<p>Fee increases outstanding charges. No cash received. Verify eligibility and check for a prior assessment on this installment.</p>"),
     );
   }
@@ -650,6 +716,13 @@ async function click(k) {
       return setup(index);
     case "settings":
       return setup(a.mode, true);
+    case "payoff":
+      return payoffView();
+    case "month": {
+      await click("Reports");
+      $("main section").outerHTML = report(index);
+      return;
+    }
     case "add":
       return entry();
     case "edit":
@@ -660,8 +733,8 @@ async function click(k) {
     case "view": {
       const receipt = model.journal.find((r) => r.id === e.id);
       show(
-        `<h2>${e.void ? "Reversed" : receipt ? (receipt.cash > 0 ? "Payment receipt" : e.kind) : "Fee assessment"}</h2><p>${esc(a.buyer)} / ${esc(a.seller)}</p><p>${e.date} · ${money(e.amount)} · ${esc(e.id)}</p><p>${esc(e.note)}</p>` +
-          (receipt ? history([receipt], false) : "") +
+        `<div class="kicker">Hillcrest Ledger · Revision ${x.revision}</div><h2>${e.void ? "Reversed" : receipt ? (receipt.cash > 0 ? "Payment receipt" : e.kind) : "Fee assessment"}</h2><p>${esc(a.buyer)} / ${esc(a.seller)}</p><p>${e.date} · ${money(e.amount)} · ${esc(e.id)}</p><p>${esc(e.note)}</p>` +
+          (receipt ? history([receipt], false) + explanation(receipt) : "") +
           actions(
             btn("Print / PDF", "print") +
               (e.void
@@ -847,7 +920,7 @@ $("#theme").onclick = () =>
   });
 guard(() => theme(localStorage.getItem("hl2-theme") === "dark"));
 document.onclick = (e) => {
-  const k = e.target.dataset.do;
+  const k = e.target.closest("button[data-do]")?.dataset.do;
   if (k) guard(() => click(k));
 };
 document.onsubmit = (e) => {
