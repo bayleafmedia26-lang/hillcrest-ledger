@@ -1,8 +1,8 @@
 // Local-first storage. No network calls. Separate preview namespace.
 export async function openLedger(name='hillcrest-v2-preview'){
  return new Promise((resolve,reject)=>{
- const r=indexedDB.open(name,1);
- r.onupgradeneeded=()=>{r.result.createObjectStore('ledger');r.result.createObjectStore('snapshots',{autoIncrement:true});};
+ const r=indexedDB.open(name,2);
+ r.onupgradeneeded=e=>{if(e.oldVersion)return;r.result.createObjectStore('ledger');r.result.createObjectStore('snapshots',{autoIncrement:true});};
  r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Database upgrade blocked'));
  r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();resolve(r.result);};
  });
@@ -21,7 +21,7 @@ export async function saveLedger(db,data,expectedRevision){
  r.onsuccess=()=>{
  const old=r.result;
  if((old?.revision??0)!==expectedRevision){failure=Error('Concurrent update: reload before saving');t.abort();return;}
- if(old)t.objectStore('snapshots').add(old);
+ if(old){const history=t.objectStore('snapshots');history.add(old);const keys=history.getAllKeys();keys.onsuccess=()=>{for(const key of keys.result.slice(0,-10))history.delete(key)}}
  s.put(next,'current');
  };
  t.oncomplete=resolve;t.onabort=()=>reject(failure||t.error||Error('Write aborted'));t.onerror=()=>reject(t.error);
@@ -42,4 +42,11 @@ export async function inspectLegacy(){
  for(const key of keys)await inspect(key);
  for(const item of found.hl_doc_index||[])try{const docs=JSON.parse(item.raw);if(Array.isArray(docs))for(const d of docs)if(Number.isSafeInteger(d.id))await inspect('hl_doc_'+d.id);}catch(e){errors.push({key:'hl_doc_index',error:String(e)});}
  return {found,errors,legacyApiAvailable:typeof window.storage?.get==='function'};
+}
+export function snapshots(db){
+ return new Promise((resolve,reject)=>{
+ const t=db.transaction('snapshots'),r=t.objectStore('snapshots').getAll()
+ t.oncomplete=()=>resolve(r.result.reverse())
+ t.onabort=()=>reject(t.error||Error('Snapshot read failed'))
+ })
 }
