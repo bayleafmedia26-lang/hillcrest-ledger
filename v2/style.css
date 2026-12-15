@@ -40,3 +40,8 @@ summary{cursor:pointer;margin:12px 0} .actions{margin-block:12px}
 svg{width:100%;display:block}
 @media(max-width:900px){nav{order:3;width:100%;justify-content:space-between;gap:0}nav button{padding:10px 4px;font-size:14px}header .wrap{padding-block:10px}strong{font-size:21px}section{padding:17px}.hero div{max-width:100%}.hero svg{opacity:.22;width:100%}}
 @media print{header,button,a,.actions,form,#status,#close{display:none!important}body,section,dialog,th{background:white!important;color:black!important}body:has(dialog[open]) .wrap{display:none}dialog[open]{position:static;max-height:none}.scroll{overflow:visible;max-height:none}td,th{padding:4px;white-space:normal}section{border:none;padding:0}body{font-size:11px}}
+.hero .number{max-width:100%;font-size:clamp(28px,7vw,60px)}
+.bars{display:flex;gap:2%;text-align:center;font-size:clamp(9px,2vw,13px);color:var(--muted)}
+.bars div{flex:1;min-width:0}
+.bars svg{height:110px;margin-bottom:6px;color:var(--action)}
+.bars div:last-child svg{color:#85aa6f}

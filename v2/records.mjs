@@ -41,7 +41,7 @@ export function migrate(raw){
  const missing=[]
  let settings,payments,docs
  if(raw.found){
- const values={}
+ const values=Object.create(null)
  for(const [key,list] of Object.entries(raw.found)){
  check(new Set(list.map(i=>i.raw)).size===1,'Conflicting sources for '+key)
  values[key]=list[0].raw
@@ -75,3 +75,4 @@ export function migrate(raw){
 export function csv(rows){
  return rows.map(row=>row.map(v=>'"'+String(v).replace(/^([\s\u0000]*[=+@-]|[\t\r\n])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
 }
+export function seal({revision,seal,...body}){return digest(body)}

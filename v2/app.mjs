@@ -1,5 +1,5 @@
 import {replay,check,cents,month,schedule,scheduledPayment} from './finance.mjs'
-import {blank,validate,pack,unpack,migrate,legacyTerms,documentCheck,csv} from './records.mjs'
+import {seal,blank,validate,pack,unpack,migrate,legacyTerms,documentCheck,csv} from './records.mjs'
 import {openLedger,readLedger,saveLedger,inspectLegacy,snapshots} from './storage.mjs'
 const $=s=>document.querySelector(s), main=$('main'),modal=$('dialog'),demo=location.search==='?demo'
 let db,x,page='Home',busy=false,today,model,a,rent,unit,update
@@ -9,7 +9,7 @@ const sum=(list,k)=>list.reduce((s,i)=>s+i[k],0)
 const btn=(s,k,primary=false)=>`<button type="button" data-do="${k}" class="${primary?'primary':''}">${s}</button>`
 const field=(title,key,v='',type='text',opts='required')=>`<label>${title}<input name="${key}" type="${type}" value="${esc(v)}" ${opts}></label>`
 const select=(label,key,list,value)=>`<label>${label}<select name="${key}">${list.map(i=>`<option ${i===value?'selected':''}>${i}</option>`).join('')}</select></label>`
-const table=(head,rows)=>`<div class="scroll"><table><thead><tr>${head.map(s=>'<th>'+s+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table>${rows.length?'':'<p>No entries in this period.</p>'}</div>`
+const table=(head,rows)=>`<div class="scroll" tabindex="0"><table><thead><tr>${head.map(s=>'<th>'+s+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table>${rows.length?'':'<p>No entries in this period.</p>'}</div>`
 const card=(label,n,detail='')=>`<section><p>${label}</p><h2>${money(n)}</h2><small>${detail}</small></section>`
 const actions=s=>`<div class="actions">${s}</div>`
 const form=(key,s,label)=>`<form id="${key}">${s}<button class="primary">${label}</button></form>`
@@ -29,6 +29,7 @@ async function save(next,reason){
  try{
  next.audit.push(new Date().toISOString()+' '+reason)
  validate(next)
+ next.seal=await seal(next)
  x=await saveLedger(db,next,x?.revision??0)
  modal.close();render();message('Saved and verified on this device. Download an external backup after changes.')
  }finally{busy=false}
@@ -54,6 +55,12 @@ function history(list,controls=true){
 function totals(list){
  return '<div class="grid">'+card('Total received',sum(list,'amount'),'Excludes down payment')+card(unit+' received',sum(list,'principal'))+(rent?'':card('Interest received',sum(list,'interest')))+card('Fees received',sum(list,'fee'),'Unapplied '+money(sum(list,'unapplied')))+'</div>'
 }
+function chart(){
+ const months=Array.from({length:12},(_,i)=>month(today,i-11).slice(0,7))
+ const data=months.map(key=>sum(model.receipts.filter(r=>r.date.startsWith(key)),'amount'))
+ const peak=Math.max(1,...data)
+ return `<section><h2>Monthly receipts</h2><p>Trailing year · cash received including fees and credits</p><div class="bars">${months.map((key,i)=>`<div><svg viewBox="0 0 36 100" preserveAspectRatio="none" role="img" aria-label="${key} ${money(data[i])}"><title>${key} · ${money(data[i])}</title><rect y="${98-96*data[i]/peak}" width="36" height="${2+96*data[i]/peak}" rx="4" fill="currentColor"/></svg>${new Date(key+'-01').toLocaleString('en-US',{month:'short',timeZone:'UTC'})}</div>`).join('')}</div><details><summary>Monthly values</summary>${table(['Month','Received'],months.map((k,i)=>[k,money(data[i])]))}</details></section>`
+}
 function home(){
  const m=model,next=m.forecast[0],past=sum(m.rows.filter(i=>i.date<today),'open')
  const percent=rent?100*m.rows.filter(i=>!i.open).length/a.months:100*(1-m.balance/a.principal)
@@ -63,7 +70,7 @@ function home(){
  <div><small>${rent?'Rent outstanding':'Remaining principal'}</small><div class="number">${money(rent?m.due:m.balance)}</div>
  <progress aria-label="Progress" value="${percent}" max="100"></progress><p>${percent.toFixed(2)}% ${rent?'of months settled':'principal repaid · Curve includes projections'}</p></div></section>
  <div class="grid">${card('Currently due',m.due,money(past)+' past due before fees')+card('Outstanding fees',m.feeDue,rent?'Manual assessments':money(m.interestDue)+' unpaid interest¹')+card('Next projected payment',next?.payment??0,next?next.date+' · Includes arrears, excludes fees':'No future dates')}</div>
- ${totals(m.receipts)}<section><h2>Recent payments</h2>${history(m.receipts.slice(-5).reverse())}</section>
+ ${totals(m.receipts)}${chart()}<section><h2>Recent payments</h2>${history(m.receipts.slice(-5).reverse())}</section>
  <p>${rent?'':'¹ Accrued interest is included in obligations up to the installment cap. '}IndexedDB · revision ${x.revision} · ${btn('Back up now','backup')} Browser data can be lost. Keep copies elsewhere.</p>`
 }
 let editIndex,proposal,exportList
@@ -96,6 +103,7 @@ function scheduleView(extra=0){
  ${future(m.forecast)}</section><section><h2>Original schedule</h2>${rent?future(replay(a,[], '1900-01-01').forecast):'<p>Formula '+money(scheduledPayment(a.principal,a.apr,a.months))+' · Contract '+money(a.installment)+'</p>'+future(schedule(a).map((r,i)=>({...r,date:month(a.start,i)})))}</section>`
 }
 function report(period=today.slice(0,7)){
+ check(/^(19|20|21|22)\d{2}(-(?:0[1-9]|1[0-2]))?$/.test(period),'Invalid reporting period')
  const end=period.length===4?period+'-12-31':new Date(Date.UTC(+period.slice(0,4),+period.slice(5),0)).toISOString().slice(0,10)
  const m=replay(a,x.events,end>today?today:end)
  exportList=m.receipts.filter(e=>e.date.startsWith(period))
@@ -147,6 +155,7 @@ function render(){
 function submit(f){
  const v=values(f)
  if(f.id==='agreement'){
+ if(v.mode!=='Rent')cents(v.apr)
  const price=cents(v.price??0),down=cents(v.down??0)
  const t={mode:v.mode,price,down,principal:price-down,buyer:v.buyer,seller:v.seller,months:+v.months,apr:+v.apr||0,start:v.start,grace:+v.grace,fee:cents(v.fee),installment:cents(v.installment)}
  const next=x?structuredClone(x):blank(t)
@@ -154,6 +163,7 @@ function submit(f){
  review(next,'Agreement '+JSON.stringify(t),x?'<p>Recalculates the entire history.</p>':'')
  }
  if(f.id==='entry'){
+ check(v.date<=now(),'Future entries are not supported')
  const next=structuredClone(x)
  const old=next.events[editIndex]
  if(old)old.void=true
@@ -166,7 +176,10 @@ function submit(f){
  if(f.id==='period')f.closest('section').outerHTML=report(v.range==='Year'?v.period.slice(0,4):v.period)
 }
 let snapshotList,rawReport
-function restore(next,description,info=''){
+async function restore(next,description,info=''){
+ const previous=x
+ check(!next.seal||await seal(next)===next.seal,'Revision checksum mismatch')
+ check(previous===x,'Ledger changed')
  validate(next)
  check(!x||JSON.stringify([x.a,x.events,x.docs])!==JSON.stringify([next.a,next.events,next.docs]),'Identical records already present')
  if(x){
@@ -175,14 +188,14 @@ function restore(next,description,info=''){
  }
  review(structuredClone(next),description,info+'<h3>Incoming ledger</h3>')
 }
-function legacy(raw){
+async function legacy(raw){
  rawReport={raw,warning:'Missing receipts must be reconstructed from verified evidence.'}
  try{
  const {x:next,missing}=migrate(raw)
  rawReport.missing=missing
  const detail=`<p>Missing documents (${missing.length}) ${esc(missing.join(', '))}. Read errors ${raw.errors?.length??0}. Verify all receipts and late flags. Missing payments require evidence.</p>`
  $('#recovery').innerHTML=detail+btn('Download recovery report','raw')
- restore(next,'Legacy import',detail+history(replay(next.a,next.events,today).receipts,false))
+ await restore(next,'Legacy import',detail+history(replay(next.a,next.events,today).receipts,false))
  }catch(e){
  rawReport.error=String(e)
  $('#recovery').innerHTML='<p>Import blocked. Missing or inconsistent records. Preserve the report for reconciliation.</p>'+btn('Download recovery report','raw')
@@ -261,7 +274,8 @@ async function boot(){
  today=now()
  db=await openLedger(demo?'hillcrest-v2-demo':'hillcrest-v2-preview')
  x=await readLedger(db)
- if(x){validate(x);check(Number.isSafeInteger(x.revision)&&x.revision>0)}
+ if(x===null)check(!(await snapshots(db)).length,'Current record missing with snapshots present')
+ if(x!==null){validate(x);check(!x.seal||await seal(x)===x.seal,'Storage integrity check failed');check(Number.isSafeInteger(x.revision)&&x.revision>0)}
  if(!x&&demo){
  const start=month(today.slice(0,8)+'01',-17)
  const n=blank({...legacyTerms,buyer:'Sample buyer',seller:'Sample seller',start})

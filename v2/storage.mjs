@@ -10,7 +10,7 @@ export async function openLedger(name='hillcrest-v2-preview'){
 export function readLedger(db){
  return new Promise((resolve,reject)=>{
  const t=db.transaction('ledger','readonly'),r=t.objectStore('ledger').get('current');
- t.oncomplete=()=>resolve(r.result??null);t.onabort=()=>reject(t.error||Error('Read aborted'));t.onerror=()=>reject(t.error);
+ t.oncomplete=()=>r.result===null?reject(Error('Corrupt empty record')):resolve(r.result??null);t.onabort=()=>reject(t.error||Error('Read aborted'));t.onerror=()=>reject(t.error);
  });
 }
 export async function saveLedger(db,data,expectedRevision){

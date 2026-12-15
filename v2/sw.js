@@ -1,4 +1,4 @@
-const prefix='hillcrest-preview-'+self.registration.scope+'-',name=prefix+'1'
+const prefix='hillcrest-preview-'+self.registration.scope+'-',name=prefix+'2'
 const assets=['./','index.html','app.mjs','finance.mjs','storage.mjs','records.mjs','style.css','manifest.webmanifest','192.png','512.png']
 self.oninstall=e=>e.waitUntil(caches.open(name).then(c=>c.addAll(assets)))
 self.onmessage=e=>{if(e.data==='activate')e.waitUntil(self.skipWaiting())}
