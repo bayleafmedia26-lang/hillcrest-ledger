@@ -80,6 +80,7 @@ const now = () => {
     .slice(0, 10);
 };
 function show(html) {
+  $("#status").textContent = "";
   $("#error").textContent = "";
   $("article").innerHTML = html;
   const heading = $("article h2");
@@ -111,6 +112,8 @@ async function save(next, reason) {
     "Future records require reconciliation",
   );
   busy = true;
+  $("#status").textContent = "";
+  message("Saving on this device…");
   try {
     next.audit.push(new Date().toISOString() + " " + reason);
     validate(next);

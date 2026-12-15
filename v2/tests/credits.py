@@ -14,6 +14,7 @@ with sync_playwright() as pw:
  click("Review terms")
  def commit():
   click("Confirm & save")
+  p.locator("dialog").wait_for(state="hidden")
   wait("Saved and verified")
  commit()
  def preview(kind,date,amount,note):
