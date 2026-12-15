@@ -10,7 +10,7 @@ Executed in Linux with Node 24.22.3, Python 3.12, Playwright 1.62.0, Chromium 15
 
 | Check | Observed |
 |---|---|
-| Node regressions | 42 passed, 0 failed. Includes BigInt comparisons across five rates, month-end, missed and partial payments, extra principal, credit, maturity, fees, rental, malformed inputs, checksum, CSV and document cases. |
+| Node regressions | 44 passed, 0 failed. Includes BigInt comparisons across five rates, month-end, missed and partial payments, extra principal, credit, maturity, fees, rental, malformed inputs, checksum, CSV and document cases. |
 | Python Decimal | All 180 rows matched in principal, interest, payment and closing balance. Formula $372.052099248…, final $203.60. |
 | Chromium workflow | Passed demo isolation, three onboarding modes, offline reload and payment, annual report, correction, reversal, attachment backup/restore, legacy scan and import, preserved source, stale-tab rejection, fail-closed corruption and snapshot export. |
 | Storage faults | Two simultaneous writes yielded one winner. Aborted transaction preserved prior revision. Version 1 stores survived opening at version 2. Injected read-back error rejected a committed save. |
@@ -30,19 +30,29 @@ Additional isolated staging drill with tests/resilience.py
 - A 1 MiB Chromium storage bucket rejected an oversized write. The previous revision and snapshot count survived. Closing a tab during an open transaction preserved the prior record. These tests do not simulate OS power loss. The 10,000-event validation and storage rerun took 80 ms. Production device performance remains unknown.
 - The five points gained cover quota recovery, irregular accounting verification, receipt matching, credit resolution and document performance. No extra security points were assigned for export encryption because the remaining deductions concern device and host exposure.
 
+## Follow-up to the 91-point preview
+
+- bef59de, 17b9b66, 8cb81b4 and c2e63b7 introduce the separate vault, shared document storage, explicit backup verification, payoff and allocation explanations, updated touch controls, orphan detection and clearing of stale confirmations.
+- A run of 15 revisions retained ten snapshots and only two active file objects. The old object rotated out. Schema 2 inline data survived upgrade and the earlier inline snapshot was readable after a test simulated missing shared contents. A mock storage bridge exposed an unindexed file. The actual host remains unverified.
+- The vault test checked creation, manual lock, wrong password rejection, successful unlock, encrypted stored files and snapshots, restoration and backup verification becoming stale after a change. This is functional coverage, not a cryptographic audit. Plain preview storage remains available. Active sessions still require a trusted origin.
+- The usability suite exercised keyboard activation, dialog naming, focus restoration, touch navigation, chart-to-statement selection, four viewport widths (320, 390, 768 and 1280 CSS pixels) and receipt and payoff PDF text. It caught chart hit-target and accessible-name issues, subsequently fixed. No real screen-reader or physical-device session was available.
+- A repeated credit workflow exposed a stale status race. The previous success notice is cleared on opening dialogs and before writes. The workflow now waits for the current dialog to close and verification to complete before reloading.
+
 ## Engineering score
 
 This is a provisional evidence-based engineering judgment. The 95-point threshold is unmet. A confirmed critical financial, data-loss or privacy issue vetoes release even at a higher score.
 
 | Area | Score | Deductions |
 |---|---:|---|
-| Integrity and recovery | 23/25 | −1 untested real host bridge, −1 bounded whole-record snapshots increase disk and memory pressure. |
+| Integrity and recovery | 24/25 | −1 untested real host bridge. The repeated snapshot file copies have been removed. |
 | Financial accuracy | 23/25 | −2 unverified contract conventions and fee eligibility. |
 | Interface and usability | 13/15 | −1 no screen-reader session, −1 no end-user pilot. |
 | Functional completeness | 15/15 | Both previously identified workflow gaps passed browser verification. |
-| Security and privacy | 8/10 | −1 local plaintext and same-origin trust, −1 production headers and exposure review outstanding. |
+| Security and privacy | 9/10 | −1 same-origin trust, production headers and historical exposure review outstanding. Use the optional encrypted vault for local protection. |
 | Mobile, offline and performance | 9/10 | −1 physical mobile browsers untested. |
-| **Total** | **91/100** | **Hold** |
+| **Total** | **93/100** | **Hold** |
+
+See the [owner verification sheet](ACCEPTANCE.md) for the exact agreement, recovery and pilot checks.
 
 ## Required before production consideration
 

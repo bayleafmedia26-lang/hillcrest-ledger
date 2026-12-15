@@ -12,10 +12,17 @@ Open http://127.0.0.1:8077/?demo for the fictional example or http://127.0.0.1:8
 
 Install from a compatible browser's app menu after the first online load. The installed start URL opens the regular preview, even when installing from the demo. Reopen ?demo for the sample database. The two databases share browser quota. Offline access requires initial shell caching.
 
+## Encrypted vault and recovery
+
+Open http://127.0.0.1:8077/?vault to create or unlock a separate encrypted ledger. The ordinary preview, installed start screen and fictional demo keep their original databases. Existing data is never automatically converted. Save the vault URL. Use a strong unique passphrase and keep a separate encrypted external backup. There is no password reset. Lock manually before leaving the device. A five-minute idle timer also reloads the app. Browser background throttling can delay timers.
+
+Use Recovery center → Verify backup without restoring to check a file. The verification timestamp appears only for a matching revision and content. A download by itself is unverified. Test restoration in a separate profile as well. Read the [owner verification sheet](ACCEPTANCE.md) before any production decision.
+
 ## User guide
 
 1. Choose seller financing, private loan or rent. Enter both parties, first due date, term, payment and any applicable fees. Check the calculation assumptions and review before confirming. Use one agreement per browser profile and origin. Editing terms recalculates history.
 2. Home shows the local date, actual cash, arrears and projections. The line uses one step per receipt then per projected installment. The monthly chart uses calendar months. The down payment is separate from installment receipts. The next projection excludes fees. An exhausted schedule can still have an unpaid balance.
+   Select a monthly chart bar to open that statement. Payoff estimate replays entries through a selected date. It assumes no further receipts or fees beyond recorded events. Open credit stays separate. Verify all contractual adjustments before quoting a payoff.
 3. Record payment takes the full amount received. A smaller amount is a partial receipt. Use Fee to assess an authorized charge separately, then Payment to collect it. Review the grace date and earlier charges first. Use Extra only for principal with open charges cleared. Record a reference in the note. Check the allocation before confirming. Wait for verified status. If uncertain, reload and search before retrying.
    - For a legitimate matching receipt, use its own unique reference and check the separate-entry box. Never use this to bypass a suspected duplicate.
    - Apply credit uses funds already received. Refund records money you have already returned outside the app. Supply a reference for each. Gross receipts count incoming cash. Net cash deducts refunds. Credit use affects allocations without increasing cash.
@@ -34,7 +41,9 @@ Use Node 24 and Python Playwright with a compatible /usr/bin/chromium on Linux. 
     AXE=/tmp/hltools/node_modules/axe-core/axe.min.js python v2/tests/browser.py
     python v2/tests/install.py
     python v2/tests/credits.py
+    python v2/tests/vault.py
+    AXE=/tmp/hltools/node_modules/axe-core/axe.min.js python v2/tests/usability.py
     python v2/tests/storage_faults.py
     AXE=/tmp/hltools/node_modules/axe-core/axe.min.js python v2/tests/resilience.py
 
-Run in a disposable test environment. The browser scripts use isolated profiles and unsandboxed headless Chromium for this container. Use trusted local test assets only. The browser script writes fictional screenshots and a PDF in /tmp. The installation script requires Chromium's experimental PWA protocol. Omitting AXE skips accessibility checks.
+Run in a disposable test environment. The browser scripts use isolated profiles and unsandboxed headless Chromium for this container. Use trusted local test assets only. The browser scripts write fictional screenshots and PDFs in /tmp. The usability script requires pdftotext from Poppler. The installation script requires Chromium's experimental PWA protocol. Omitting AXE skips accessibility checks.
