@@ -59,6 +59,17 @@ test("schema version", () =>
   assert.throws(() => validate({ ...x, version: 2 })));
 test("malformed settings", () =>
   assert.throws(() => validate({ ...x, a: { ...x.a, principal: 0 } })));
-test("negative cash exports as a number while formula text stays guarded",()=>{
- assert.equal(csv([[-20,"-2+3"]]),'"-20.00","\'-2+3"')
-})
+test("negative cash exports as a number while formula text stays guarded", () => {
+  assert.equal(csv([[-20, "-2+3"]]), '"-20.00","\'-2+3"');
+});
+import { protect, unlock } from "../records.mjs";
+test("encrypted backup, wrong password and tamper detection", async () => {
+  const key = "fictional test key";
+  const file = JSON.parse(await protect(x, key));
+  assert.equal(JSON.stringify(file).includes("icon.png"), false);
+  assert.deepEqual(await unlock(file, key), x);
+  await assert.rejects(unlock(file, "different passphrase"));
+  file.data = (file.data[0] === "A" ? "B" : "A") + file.data.slice(1);
+  await assert.rejects(unlock(file, key));
+  await assert.rejects(protect(x, "short"));
+});

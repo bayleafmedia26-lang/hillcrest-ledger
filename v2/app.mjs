@@ -7,6 +7,8 @@ import {
   scheduledPayment,
 } from "./finance.mjs";
 import {
+  protect,
+  unlock,
   seal,
   blank,
   validate,
@@ -332,8 +334,8 @@ function report(period = today.slice(0, 7)) {
  ${history(exportList, false)}${actions(btn("Print / Save PDF", "print") + btn("Export CSV", "csv"))}<small>Cash receipts for recordkeeping only. Verify against evidence and consult a tax professional.</small></section>`;
 }
 function recovery() {
-  return `<section><h2>Backup & recovery</h2><p>Keep encrypted external copies. Exports contain private data and files in plain text. Use this preview with fictional data only.</p>
- ${actions((x ? btn("Download backup", "backup", true) : "") + btn("Scan legacy storage", "scan") + btn("Snapshots", "snapshots"))}
+  return `<section><h2>Backup & recovery</h2><p>Keep encrypted external copies. Only encrypted backups are password protected. Other exports and local storage contain private data in plain text. Use this preview with fictional data only.</p>
+ ${actions((x ? btn("Encrypted backup", "protect", true) + btn("Download backup", "backup") : "") + btn("Scan legacy storage", "scan") + btn("Snapshots", "snapshots"))}
  ${field("Preview backup or original JSON export", "restore", "", "file", 'accept=".json"')}
  <div id="recovery"></div></section>`;
 }
@@ -395,8 +397,58 @@ function render() {
   if (page === "Payments") filter();
   health();
 }
-function submit(f) {
+let locked;
+function passwordDialog(create) {
+  show(
+    "<h2>" +
+      (create ? "Encrypted backup" : "Unlock backup") +
+      "</h2><p>Keep your passphrase separately. Lost passphrases cannot be recovered.</p>" +
+      form(
+        create ? "protect" : "unlock",
+        field(
+          "Passphrase",
+          "password",
+          "",
+          "password",
+          create
+            ? 'required minlength="12" autocomplete="new-password"'
+            : 'required autocomplete="off"',
+        ) +
+          (create
+            ? field(
+                "Confirm passphrase",
+                "confirm",
+                "",
+                "password",
+                'required autocomplete="new-password"',
+              )
+            : ""),
+        create ? "Encrypt and download" : "Preview backup",
+      ),
+  );
+}
+async function submit(f) {
   const v = values(f);
+  if (f.id === "protect" || f.id === "unlock") {
+    const previous = x;
+    const create = f.id === "protect";
+    if (create) check(v.password === v.confirm, "Passphrases do not match");
+    const result = create
+      ? await protect(x, v.password)
+      : await unlock(locked, v.password);
+    if (!f.isConnected || !modal.open) return;
+    check(x === previous, "Ledger changed. Reopen backup.");
+    f.reset();
+    if (create) {
+      download(
+        "hillcrest-" + today + "-r" + x.revision + ".locked.json",
+        result,
+      );
+      modal.close();
+      return;
+    }
+    return restore(result, "Restore encrypted backup");
+  }
   if (f.id === "agreement") {
     if (v.mode !== "Rent") cents(v.apr);
     const price = cents(v.price ?? 0),
@@ -564,7 +616,7 @@ async function click(k) {
                 "Type",
                 "Cash",
                 unit,
-                ...(rent?[]:["Interest"]),
+                ...(rent ? [] : ["Interest"]),
                 "Fee",
                 "Credit change",
                 "Note",
@@ -572,9 +624,13 @@ async function click(k) {
               ...exportList.map((r) => [
                 r.date,
                 r.kind,
-                ...[r.cash, r.principal, ...(rent?[]:[r.interest]), r.fee, r.unapplied].map(
-                  (n) => n/100,
-                ),
+                ...[
+                  r.cash,
+                  r.principal,
+                  ...(rent ? [] : [r.interest]),
+                  r.fee,
+                  r.unapplied,
+                ].map((n) => n / 100),
                 r.note,
               ]),
             ]
@@ -591,6 +647,8 @@ async function click(k) {
             ];
       return download("ledger.csv", csv(rows), "text/csv");
     }
+    case "protect":
+      return passwordDialog(true);
     case "backup":
       return download(
         "hillcrest-" + today + "-r" + x.revision + ".json",
@@ -659,6 +717,10 @@ async function change(input) {
     const s = await file.text(),
       b = JSON.parse(s);
     check(x === previous, "Ledger changed");
+    if (b.format === "Hillcrest/locked/1") {
+      locked = b;
+      return passwordDialog(false);
+    }
     if (b.app === "hillcrest-ledger") return legacy(b);
     const restored = await unpack(s);
     check(x === previous, "Ledger changed");
@@ -685,6 +747,12 @@ async function guard(fn) {
     );
   }
 }
+modal.addEventListener("close", () => {
+  if (!modal.open) {
+    locked = undefined;
+    $("article").replaceChildren();
+  }
+});
 $("#close").onclick = () => modal.close();
 function theme(dark) {
   document.documentElement.classList.toggle("dark", dark);

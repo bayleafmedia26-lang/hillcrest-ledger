@@ -47,4 +47,33 @@ with sync_playwright() as pw:
  data=json.loads(dl.value.path().read_text())["ledger"]
  assert len(data["events"])==4 and data["events"][1]["distinct"]
  print("same-day evidence, application, refund, net cash, CSV and backup passed")
+ from pathlib import Path
+ from time import monotonic
+ import os
+ # Exercise an attachment near the supported size limit with a fictional binary payload.
+ binary=(Path(__file__).resolve().parents[1]/"192.png").read_bytes()+os.urandom(4900000)
+ p.set_default_timeout(20000)
+ start=monotonic()
+ p.set_input_files("[name=file]",dict(name="fixture.png",mimeType="image/png",buffer=binary))
+ wait("Download fixture.png")
+ print("attachment commit and render seconds",round(monotonic()-start,2))
+ click("Encrypted backup")
+ fill("password","fictional test key")
+ fill("confirm","fictional test key")
+ with p.expect_download() as encrypted:click("Encrypt and download")
+ file=encrypted.value.path()
+ assert b"fixture.png" not in file.read_bytes()
+ p=b.new_page()
+ p.set_default_timeout(20000)
+ p.goto("http://127.0.0.1:8077/")
+ wait("Start your ledger")
+ p.set_input_files("[name=restore]",file)
+ fill("password","fictional test key")
+ click("Preview backup")
+ commit()
+ wait("Available credit $20.00")
+ click("Manage")
+ with p.expect_download() as attachment:click("Download fixture.png")
+ assert attachment.value.path().read_bytes()==binary
+ print("encrypted restore to fresh profile, exact document recovery passed")
  b.close()

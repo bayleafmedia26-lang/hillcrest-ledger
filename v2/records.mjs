@@ -184,13 +184,14 @@ export function csv(rows) {
   return rows
     .map((row) =>
       row
-        .map(
-          (v) => typeof v==="number" && Number.isFinite(v) ? '"'+v.toFixed(2)+'"' :
-            '"' +
-            String(v)
-              .replace(/^([\s\u0000]*[=+@-]|[\t\r\n])/, "'$1")
-              .replaceAll('"', '""') +
-            '"',
+        .map((v) =>
+          typeof v === "number" && Number.isFinite(v)
+            ? '"' + v.toFixed(2) + '"'
+            : '"' +
+              String(v)
+                .replace(/^([\s\u0000]*[=+@-]|[\t\r\n])/, "'$1")
+                .replaceAll('"', '""') +
+              '"',
         )
         .join(","),
     )
@@ -198,4 +199,69 @@ export function csv(rows) {
 }
 export function seal({ revision, seal, ...body }) {
   return digest(body);
+}
+
+// Format 1 fixes all KDF parameters so untrusted files cannot select their cost.
+async function backupKey(passphrase, salt) {
+  const material = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(passphrase),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", iterations: 600000, salt },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+function encodeBytes(bytes) {
+  let raw = "";
+  for (let i = 0; i < bytes.length; i += 32768)
+    raw += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(raw);
+}
+export async function protect(x, password) {
+  check(
+    password.trim().length >= 12,
+    "Use a passphrase of at least 12 characters",
+  );
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const payload = new TextEncoder().encode(await pack(x));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    await backupKey(password, salt),
+    payload,
+  );
+  return JSON.stringify({
+    format: "Hillcrest/locked/1",
+    salt: encodeBytes(salt),
+    iv: encodeBytes(iv),
+    data: encodeBytes(new Uint8Array(ciphertext)),
+  });
+}
+export async function unlock(file, password) {
+  let clear;
+  try {
+    const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+    const salt = decode(file.salt),
+      iv = decode(file.iv);
+    check(
+      file.format === "Hillcrest/locked/1" &&
+        salt.length === 16 &&
+        iv.length === 12,
+    );
+    clear = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv },
+      await backupKey(password, salt),
+      decode(file.data),
+    );
+  } catch {
+    throw Error("Incorrect passphrase or damaged encrypted backup");
+  }
+  return unpack(new TextDecoder().decode(clear));
 }
