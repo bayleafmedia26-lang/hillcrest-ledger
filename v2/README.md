@@ -31,5 +31,6 @@ Use Node 24 and Python Playwright with a compatible /usr/bin/chromium on Linux. 
     npm install --prefix /tmp/hltools axe-core@4.14.1
     AXE=/tmp/hltools/node_modules/axe-core/axe.min.js python v2/tests/browser.py
     python v2/tests/install.py
+    AXE=/tmp/hltools/node_modules/axe-core/axe.min.js python v2/tests/resilience.py
 
 Run in a disposable test environment. The browser scripts use isolated profiles and unsandboxed headless Chromium for this container. Use trusted local test assets only. The browser script writes fictional screenshots and a PDF in /tmp. The installation script requires Chromium's experimental PWA protocol. Omitting AXE skips accessibility checks.

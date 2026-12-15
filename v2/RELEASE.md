@@ -17,6 +17,12 @@ Executed in Linux with Node 24.22.3, Python 3.12, Playwright 1.62.0, Chromium 15
 | Accessibility and layout | No axe violations on five demo sections at 360 and 1280 CSS pixels in the tested light theme. No page-level horizontal overflow. Scroll focus issue fixed. Desktop screenshot reviewed and wrapped balance corrected. Printed annual PDF text inspected. |
 | Installation | Initial incognito check reported in-incognito. Separate disposable persistent profile returned no Chromium installability errors, installed via DevTools protocol and opened the installed shell offline. |
 
+Additional isolated staging drill with tests/resilience.py
+
+- A sibling page remained outside the worker scope. A stale update prompted a change to reload HTTP assets at worker installation. A changed shell then activated through Manage, rolled back with a fresh cache suffix and retained the sample balance across both changes.
+- Dark-theme axe scans passed on the five sections and the payment dialog. No physical mobile or assistive technology session was performed.
+- Validation, IndexedDB commit and verified read of 10,000 synthetic events took 56 ms in one Chromium run without documents. This is one local sample, excluding UI rendering. The browser ignored the DevTools quota override in both profile types. The quota drill is explicitly skipped and receives no credit.
+
 ## Engineering score
 
 This is a provisional evidence-based engineering judgment. The 95-point threshold is unmet. A confirmed critical financial, data-loss or privacy issue vetoes release even at a higher score.
@@ -25,11 +31,11 @@ This is a provisional evidence-based engineering judgment. The 95-point threshol
 |---|---:|---|
 | Integrity and recovery | 22/25 | −1 untested real host bridge, −1 no OS crash or actual quota exhaustion drill, −1 bounded whole-record snapshots increase disk and memory pressure. |
 | Financial accuracy | 22/25 | −2 unverified contract conventions and fee eligibility, −1 independent oracle covers original amortization more thoroughly than irregular event combinations. |
-| Interface and usability | 12/15 | −1 no screen-reader session, −1 limited dark-theme and dialog evaluation, −1 no end-user pilot. |
+| Interface and usability | 13/15 | −1 no screen-reader session, −1 no end-user pilot. |
 | Functional completeness | 13/15 | −1 same-date equal receipts need reconciliation outside the duplicate guard, −1 credits tracked without subsequent application or refund workflow. |
 | Security and privacy | 8/10 | −1 local plaintext and same-origin trust, −1 production headers and exposure review outstanding. |
-| Mobile, offline and performance | 7/10 | −1 physical mobile browsers untested, −1 worker upgrade and rollback rehearsal outstanding, −1 large-ledger performance unmeasured. |
-| **Total** | **84/100** | **Hold** |
+| Mobile, offline and performance | 8/10 | −1 physical mobile browsers untested, −1 large document and rendering performance unmeasured. |
+| **Total** | **86/100** | **Hold** |
 
 ## Required before production consideration
 

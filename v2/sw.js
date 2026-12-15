@@ -1,5 +1,5 @@
 const prefix = "hillcrest-preview-" + self.registration.scope + "-",
-  name = prefix + "4";
+  name = prefix + "7";
 const assets = [
   "./",
   "index.html",
@@ -13,7 +13,13 @@ const assets = [
   "512.png",
 ];
 self.oninstall = (e) =>
-  e.waitUntil(caches.open(name).then((c) => c.addAll(assets)));
+  e.waitUntil(
+    caches
+      .open(name)
+      .then((c) =>
+        c.addAll(assets.map((path) => new Request(path, { cache: "reload" }))),
+      ),
+  );
 self.onmessage = (e) => {
   if (e.data === "activate") e.waitUntil(self.skipWaiting());
 };
