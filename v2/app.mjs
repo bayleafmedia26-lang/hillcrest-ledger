@@ -20,6 +20,8 @@ import {
   csv,
 } from "./records.mjs";
 import {
+  openVault,
+  vaultHeader,
   openLedger,
   readLedger,
   saveLedger,
@@ -29,7 +31,11 @@ import {
 const $ = (s) => document.querySelector(s),
   main = $("main"),
   modal = $("dialog"),
+  vault = location.search === "?vault",
   demo = location.search === "?demo";
+let vaultOpen = false,
+  lockTimer,
+  verifyOnly = false;
 let db,
   x,
   page = "Home",
@@ -74,7 +80,16 @@ const now = () => {
 function show(html) {
   $("#error").textContent = "";
   $("article").innerHTML = html;
+  const heading = $("article h2");
+  if (heading) {
+    heading.id = "dialogHeading";
+    modal.setAttribute("aria-labelledby", heading.id);
+  }
   modal.showModal();
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus();
+  }
   modal.scrollTop = 0;
 }
 function message(s) {
@@ -226,7 +241,7 @@ function home() {
  <progress aria-label="Progress" value="${percent}" max="100"></progress><p>${percent.toFixed(2)}% ${rent ? "of months settled" : "principal repaid · Curve includes projections"}</p></div></section>
  <div class="grid">${card("Currently due", m.due, money(past) + " past due before fees") + card("Outstanding fees", m.feeDue, rent ? "Manual assessments" : money(m.interestDue) + " unpaid interest¹") + card("Next projected payment", next?.payment ?? 0, next ? next.date + " · Includes arrears, excludes fees" : "No future dates")}</div>
  ${totals(m.journal)}<p>Available credit ${money(m.credit)} · Refunded ${money(m.refunded)}</p>${chart()}<section><h2>Recent activity</h2>${history(m.journal.slice(-5).reverse())}</section>
- <p>${rent ? "" : "¹ Accrued interest is included in obligations up to the installment cap. "}IndexedDB · revision ${x.revision} · ${btn("Back up now", "backup")} Browser data can be lost. Keep copies elsewhere.</p>`;
+ <p>${rent ? "" : "¹ Accrued interest is included in obligations up to the installment cap. "}IndexedDB · revision ${x.revision} · ${btn("Back up now", "backup")} Browser data can be lost. Keep copies elsewhere.</p><p>${esc(lastCheck())}</p><p id="quota"></p>`;
 }
 let editIndex, proposal, exportList;
 function entry(i) {
@@ -333,11 +348,44 @@ function report(period = today.slice(0, 7)) {
  ${totals(exportList)}<p>As of ${end > today ? today : end} · ${money(m.credit)} available credit · ${money(m.due)} due plus ${money(m.feeDue)} fees ${rent ? "" : " · " + money(m.balance) + " principal outstanding"}</p>
  ${history(exportList, false)}${actions(btn("Print / Save PDF", "print") + btn("Export CSV", "csv"))}<small>Cash receipts for recordkeeping only. Verify against evidence and consult a tax professional.</small></section>`;
 }
+function lastCheck() {
+  try {
+    const info = JSON.parse(localStorage.getItem(db.name + "-checked"));
+    if (info && x?.seal && info.seal === x.seal && info.revision === x.revision)
+      return "Matching backup verified " + new Date(info.at).toLocaleString();
+  } catch {}
+  return "No matching backup verified for this revision.";
+}
+async function verify(result) {
+  const current = x;
+  const digest = await seal(result);
+  check(
+    !result.seal || digest === result.seal,
+    "Backup content checksum mismatch",
+  );
+  check(current === x, "Ledger changed during check");
+  const match = x?.seal === digest && result.revision === x.revision;
+  if (match)
+    localStorage.setItem(
+      db.name + "-checked",
+      JSON.stringify({ at: Date.now(), revision: x.revision, seal: digest }),
+    );
+  if ($("#lastCheck")) $("#lastCheck").textContent = lastCheck();
+  show(
+    "<h2>Backup checked</h2><p>Checksum, records and document signatures passed. " +
+      (match
+        ? "Matches the current revision."
+        : "Different revision or ledger. No data changed.") +
+      "</p>" +
+      comparison(result),
+  );
+}
 function recovery() {
-  return `<section><h2>Backup & recovery</h2><p>Keep encrypted external copies. Only encrypted backups are password protected. Other exports and local storage contain private data in plain text. Use this preview with fictional data only.</p>
+  return `<section><h2>Recovery center</h2><p id="lastCheck">${esc(lastCheck())}</p><p>Keep encrypted external copies. Only encrypted backups are password protected. Ordinary exports are plain text. Only the separate vault encrypts local records. Use this preview with fictional data only.</p>
  ${actions((x ? btn("Encrypted backup", "protect", true) + btn("Download backup", "backup") : "") + btn("Scan legacy storage", "scan") + btn("Snapshots", "snapshots"))}
+ ${field("Verify backup without restoring", "verify", "", "file", 'accept=".json"')}
  ${field("Preview backup or original JSON export", "restore", "", "file", 'accept=".json"')}
- <div id="recovery"></div></section>`;
+ <p>${vault ? '<a href="./">Leave encrypted vault</a>' : '<a href="?vault">Open separate encrypted vault</a>'}</p><div id="recovery"></div></section>`;
 }
 function manage() {
   return `<section><h2>Agreement</h2>${comparison(x)}<p>${rules}</p>${btn("Edit agreement", "settings")}
@@ -357,7 +405,19 @@ async function health() {
   if (!el) return;
   try {
     const stats = await navigator.storage.estimate();
-    el.textContent = `Origin usage ${(stats.usage / 1e6).toFixed(1)} MB of ${Math.floor(stats.quota / 1e6)} MB · ${(await navigator.storage.persisted()) ? "Persistent" : "Best effort"} · Keep external backups`;
+    const low =
+      stats.usage > stats.quota * 0.8 ||
+      stats.quota - stats.usage <
+        Math.max(20000000, JSON.stringify(x).length * 3);
+    if (low) {
+      el.setAttribute("role", "alert");
+      el.className = "warning";
+    }
+    el.textContent =
+      (low
+        ? "Low storage. Verify an external backup before further changes. "
+        : "") +
+      `Origin usage ${(stats.usage / 1e6).toFixed(1)} MB of ${Math.floor(stats.quota / 1e6)} MB · ${(await navigator.storage.persisted()) ? "Persistent" : "Best effort"} · Keep external backups`;
   } catch {
     el.textContent = "Storage estimates unavailable";
   }
@@ -386,7 +446,7 @@ function render() {
   unit = rent ? "Rent" : "Principal";
   model = replay(a, x.events, today);
   main.innerHTML =
-    `<div class="bar"><div><div class="kicker">${demo ? "Fictional demo" : "Preview"} / ${a.mode} · ${today}</div><h1>${page === "Home" ? "Overview" : page}</h1><small>${esc(a.buyer)} · ${esc(a.seller)}</small></div>${btn("＋ Record payment", "add", true)}</div>` +
+    `<div class="bar"><div><div class="kicker">${vault ? "Encrypted vault" : demo ? "Fictional demo" : "Preview"} / ${a.mode} · ${today}</div><h1>${page === "Home" ? "Overview" : page}</h1><small>${esc(a.buyer)} · ${esc(a.seller)}</small></div>${btn("＋ Record payment", "add", true)}</div>` +
     {
       Home: home,
       Payments: payments,
@@ -429,6 +489,16 @@ function passwordDialog(create) {
 }
 async function submit(f) {
   const v = values(f);
+  if (["createVault", "openVault"].includes(f.id)) {
+    const create = f.id === "createVault";
+    if (create) check(v.password === v.confirm, "Passphrases do not match");
+    await openVault(db, v.password, create);
+    f.reset();
+    vaultOpen = true;
+    resetLock();
+    $("#lock").hidden = false;
+    return loadCurrent().catch(unavailable);
+  }
   if (f.id === "protect" || f.id === "unlock") {
     const previous = x;
     const create = f.id === "protect";
@@ -447,7 +517,9 @@ async function submit(f) {
       modal.close();
       return;
     }
-    return restore(result, "Restore encrypted backup");
+    return verifyOnly
+      ? verify(result)
+      : restore(result, "Restore encrypted backup");
   }
   if (f.id === "agreement") {
     if (v.mode !== "Rent") cents(v.apr);
@@ -566,6 +638,10 @@ async function click(k) {
   if (["Home", "Payments", "Schedule", "Reports", "Manage"].includes(key)) {
     page = key;
     render();
+    const heading = $("h1");
+    heading.tabIndex = -1;
+    heading.focus();
+    window.scrollTo(0, 0);
     return;
   }
   const e = x?.events[index];
@@ -713,7 +789,8 @@ async function change(input) {
   if (!file) return;
   input.value = "";
   const previous = x;
-  if (input.name === "restore") {
+  if (["verify", "restore"].includes(input.name)) {
+    verifyOnly = input.name === "verify";
     const s = await file.text(),
       b = JSON.parse(s);
     check(x === previous, "Ledger changed");
@@ -721,10 +798,15 @@ async function change(input) {
       locked = b;
       return passwordDialog(false);
     }
-    if (b.app === "hillcrest-ledger") return legacy(b);
+    if (b.app === "hillcrest-ledger") {
+      check(!verifyOnly, "Select a versioned Hillcrest backup");
+      return legacy(b);
+    }
     const restored = await unpack(s);
     check(x === previous, "Ledger changed");
-    return restore(restored, "Restore JSON backup");
+    return verifyOnly
+      ? verify(restored)
+      : restore(restored, "Restore JSON backup");
   }
   check(file.size <= 5000000, "Maximum 5 MB");
   const reader = new FileReader();
@@ -778,7 +860,40 @@ document.oninput = (e) => {
 document.onchange = (e) => guard(() => change(e.target));
 async function boot() {
   today = now();
+  if (vault) {
+    db = await openLedger("hillcrest-v2-vault");
+    const create = !(await vaultHeader(db));
+    main.innerHTML =
+      "<section><h1>Encrypted vault</h1><p>Separate storage on this device. Existing ledgers stay unchanged. Use fictional data. Keep an independent encrypted backup and store the passphrase safely. Lost passphrases cannot be reset. Locks after five minutes of inactivity.</p>" +
+      form(
+        create ? "createVault" : "openVault",
+        field(
+          "Vault passphrase",
+          "password",
+          "",
+          "password",
+          create
+            ? 'required minlength="12" autocomplete="new-password"'
+            : 'required autocomplete="off"',
+        ) +
+          (create
+            ? field(
+                "Repeat passphrase",
+                "confirm",
+                "",
+                "password",
+                'required autocomplete="new-password"',
+              )
+            : ""),
+        create ? "Create vault" : "Unlock vault",
+      ) +
+      '<p><a href="./">Return to preview</a></p></section>';
+    return;
+  }
   db = await openLedger(demo ? "hillcrest-v2-demo" : "hillcrest-v2-preview");
+  return loadCurrent();
+}
+async function loadCurrent() {
   x = await readLedger(db);
   if (x === null)
     check(
@@ -817,10 +932,27 @@ async function boot() {
   }
   render();
 }
-boot().catch(async (e) => {
+function lock() {
+  if (!vaultOpen) return;
+  document.body.replaceChildren();
+  location.reload();
+}
+function resetLock() {
+  if (!vaultOpen) return;
+  clearTimeout(lockTimer);
+  lockTimer = setTimeout(lock, 300000);
+}
+$("#lock").onclick = lock;
+for (const event of ["pointerdown", "keydown", "input"])
+  document.addEventListener(event, resetLock);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && vaultOpen) lock();
+});
+boot().catch(unavailable);
+async function unavailable(e) {
   main.textContent =
     "Ledger unavailable. Preserve browser data and check backups. " + String(e);
-  if (!db) return;
+  if (!db || (vault && !vaultOpen)) return;
   try {
     const list = await snapshots(db);
     for (const previous of list) {
@@ -839,7 +971,7 @@ boot().catch(async (e) => {
   } catch {
     message("Cannot read snapshots. Do not clear storage.");
   }
-});
+}
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && x && model && !modal.open && today !== now())
     render();
